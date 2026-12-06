@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>شوروم مجازی دیوارپوش و کف‌پوش</title>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
+<style>
+  :root{
+    --cream:#F6F3EC; --cream-2:#EFEADF; --card:#FBF9F4;
+    --olive:#5F6F52; --olive-2:#7A8B68; --olive-soft:#E4E8DA;
+    --ink:#2F3629; --muted:#6B7260; --line:#E1DBCC;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:'Vazirmatn',system-ui,sans-serif;background:var(--cream);color:var(--ink);-webkit-font-smoothing:antialiased}
+  button{font-family:inherit;cursor:pointer}
+  input,select,textarea{font-family:inherit}
+  section{scroll-margin-top:0}
+
+  /* ---------- Navbar (glass + smart hide) ---------- */
+  .nav{position:fixed;top:12px;right:50%;transform:translateX(50%);width:min(960px,calc(100% - 24px));z-index:50;
+    display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-radius:999px;
+    background:rgba(246,243,236,.55);backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
+    border:1px solid rgba(255,255,255,.6);box-shadow:0 8px 30px rgba(60,70,45,.12);
+    transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .35s ease}
+  .nav.hidden-nav{transform:translate(50%,-130%);opacity:0;pointer-events:none}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:800;color:var(--olive);white-space:nowrap;font-size:15px}
+  .brand svg{width:24px;height:24px}
+  .nav ul{display:flex;gap:4px;list-style:none;margin:0;padding:0}
+  .nav a{display:block;padding:8px 14px;border-radius:999px;font-size:13.5px;font-weight:500;color:var(--ink);text-decoration:none;transition:.25s;white-space:nowrap}
+  .nav a:hover{background:rgba(95,111,82,.12)}
+  .nav a.active{background:var(--olive);color:#fff}
+  @media (max-width:640px){
+    .brand span{display:none}
+    .nav{padding:6px 8px}
+    .nav a{padding:7px 10px;font-size:12px}
+  }
+
+  /* ---------- Sections ---------- */
+  .wrap{max-width:1280px;margin:0 auto;padding:0 16px}
+  #viewer{padding:96px 0 56px}
+  .eyebrow{display:inline-block;font-size:12px;color:var(--olive);background:var(--olive-soft);padding:4px 12px;border-radius:999px;font-weight:600}
+  .h1{font-size:clamp(24px,4vw,36px);font-weight:800;margin:10px 0 6px}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 24px}
+
+  .layout{display:grid;grid-template-columns:1fr;gap:20px}
+  @media (min-width:1024px){ .layout{grid-template-columns:400px 1fr;align-items:start} }
+  .room-col{order:1} .side-col{order:2}
+  @media (min-width:1024px){ .room-col{order:2} .side-col{order:1} }
+
+  /* Room frame */
+  .room-frame{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:12px;box-shadow:0 20px 50px rgba(70,80,50,.10)}
+  .room-canvas-wrap{border-radius:16px;overflow:hidden;background:#eee;line-height:0}
+  #roomCanvas{width:100%;height:auto;display:block}
+  .summary{display:flex;flex-wrap:wrap;gap:8px;padding:4px 4px 12px}
+  .chip{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:7px 12px;font-size:13px;flex:1;min-width:220px}
+  .chip small{color:var(--muted);font-size:11px;display:block}
+  .chip b{font-weight:700}
+  .chip .dot{width:22px;height:22px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);flex:none}
+  .chip.none .dot{background:repeating-linear-gradient(45deg,#eee,#eee 4px,#fff 4px,#fff 8px)}
+
+  /* Sidebar */
+  .side{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:16px;box-shadow:0 20px 50px rgba(70,80,50,.08)}
+  .tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--cream-2);padding:4px;border-radius:14px;gap:4px}
+  .tab{border:0;background:transparent;padding:10px;border-radius:11px;font-weight:600;font-size:14px;color:var(--muted);transition:.25s}
+  .tab.active{background:var(--olive);color:#fff;box-shadow:0 6px 14px rgba(95,111,82,.3)}
+  .side h3{font-size:13px;font-weight:700;margin:18px 0 10px;color:var(--ink);display:flex;justify-content:space-between;align-items:center}
+  .side h3 button{border:0;background:none;color:var(--olive);font-size:12px;text-decoration:underline}
+  .plist{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:340px;overflow:auto;padding:2px}
+  .pcard{border:1.5px solid var(--line);background:#fff;border-radius:16px;padding:8px;text-align:right;transition:.25s;display:block}
+  .pcard:hover{transform:translateY(-2px);border-color:var(--olive-2)}
+  .pcard.active{border-color:var(--olive);box-shadow:0 0 0 3px rgba(95,111,82,.18)}
+  /* Texture placeholder box: swaps to the real image automatically when product.image is set */
+  .thumb{position:relative;aspect-ratio:4/3;border-radius:11px;background-size:cover;background-position:center;background-color:var(--olive-soft);overflow:hidden}
+  .thumb .ph{position:absolute;bottom:5px;right:5px;font-size:9.5px;background:rgba(255,255,255,.85);color:var(--muted);padding:1px 7px;border-radius:99px}
+  .pcard .nm{font-size:12.5px;font-weight:700;margin-top:7px;line-height:1.5}
+  .pcard .pr{font-size:11px;color:var(--muted)}
+  .swatches{display:flex;flex-wrap:wrap;gap:10px}
+  .swatch{width:38px;height:38px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px var(--line);transition:.2s;padding:0}
+  .swatch:hover{transform:scale(1.1)}
+  .swatch.active{box-shadow:0 0 0 2.5px var(--olive)}
+  .cname{font-size:12.5px;color:var(--muted);margin-top:10px}
+  .empty{font-size:13px;color:var(--muted);padding:14px;text-align:center;grid-column:1/-1;border:1px dashed var(--line);border-radius:12px}
+
+  /* Placeholder sections */
+  .ph-section{min-height:70vh;background:var(--cream-2);display:flex;align-items:center;justify-content:center;text-align:center;padding:100px 16px}
+  .ph-section.alt{background:var(--cream)}
+  .ph-section h2{font-size:clamp(24px,4vw,34px);font-weight:800;color:var(--olive);margin:0 0 8px}
+  .ph-section p{color:var(--muted);margin:0}
+
+  /* Admin button + modal */
+  .admin-btn{position:fixed;bottom:16px;left:16px;z-index:40;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:rgba(251,249,244,.85);backdrop-filter:blur(8px);color:var(--olive);display:grid;place-items:center;opacity:.55;transition:.25s;box-shadow:0 6px 18px rgba(0,0,0,.08)}
+  .admin-btn:hover{opacity:1;transform:rotate(-8deg)}
+  .modal{position:fixed;inset:0;z-index:100;background:rgba(47,54,41,.45);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:12px}
+  .modal.open{display:flex}
+  .panel{background:var(--cream);border-radius:22px;width:min(1040px,100%);max-height:94vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.3)}
+  .panel-head{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--card)}
+  .panel-head h2{margin:0;font-size:17px;font-weight:800;color:var(--olive)}
+  .panel-body{display:grid;grid-template-columns:1fr;overflow:auto;flex:1}
+  @media (min-width:860px){ .panel-body{grid-template-columns:300px 1fr;overflow:hidden} .panel-body>div{overflow:auto} }
+  .alist{padding:14px;border-bottom:1px solid var(--line);background:var(--cream-2)}
+  @media (min-width:860px){ .alist{border-bottom:0;border-left:1px solid var(--line)} }
+  .aitem{display:flex;gap:10px;align-items:center;width:100%;border:1.5px solid transparent;background:#fff;border-radius:12px;padding:8px;margin-bottom:8px;text-align:right}
+  .aitem.active{border-color:var(--olive)}
+  .aitem .th{width:40px;height:40px;border-radius:9px;background-size:cover;background-position:center;flex:none}
+  .aitem b{font-size:13px;display:block}
+  .aitem small{color:var(--muted);font-size:11px}
+  .aform{padding:18px 20px}
+  .grid2{display:grid;grid-template-columns:1fr;gap:12px}
+  @media (min-width:600px){ .grid2{grid-template-columns:1fr 1fr} }
+  .field label{display:block;font-size:12px;font-weight:600;margin-bottom:5px;color:var(--muted)}
+  .field input,.field select,.field textarea{width:100%;border:1.5px solid var(--line);background:#fff;border-radius:11px;padding:9px 12px;font-size:13.5px;color:var(--ink);outline:none;transition:.2s}
+  .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--olive-2);box-shadow:0 0 0 3px rgba(122,139,104,.18)}
+  .field{margin-bottom:12px}
+  .crow{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+  .crow input[type=color]{width:42px;height:38px;padding:2px;flex:none;border-radius:10px;border:1.5px solid var(--line);background:#fff}
+  .crow input[type=text]{flex:1;border:1.5px solid var(--line);border-radius:11px;padding:8px 12px;font-size:13px;background:#fff;min-width:0}
+  .btn{border:0;border-radius:11px;padding:9px 16px;font-size:13px;font-weight:600;transition:.2s}
+  .btn-primary{background:var(--olive);color:#fff}.btn-primary:hover{background:#4e5d43}
+  .btn-ghost{background:var(--olive-soft);color:var(--olive)}.btn-ghost:hover{background:#d8decb}
+  .btn-danger{background:#f3dcd6;color:#9a3b2c}.btn-danger:hover{background:#ecc9c0}
+  .btn-sm{padding:6px 11px;font-size:12px}
+  .img-prev{width:84px;height:84px;border-radius:12px;background:var(--olive-soft) center/cover;border:1px solid var(--line);flex:none}
+  .toast{position:fixed;bottom:20px;right:50%;transform:translateX(50%) translateY(30px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;opacity:0;pointer-events:none;transition:.3s;z-index:200}
+  .toast.show{opacity:1;transform:translateX(50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<!-- ================= NAVBAR ================= -->
+<header class="nav" id="nav">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20c0-9 6-15 16-16 0 10-6 16-16 16z"/><path d="M4 20c4-6 8-9 12-11"/></svg>
+    <span>شوروم مجازی</span>
+  </div>
+  <nav>
+    <ul>
+      <li><a href="#viewer" data-sec="viewer" class="active">مشاهده محصول</a></li>
+      <li><a href="#pricing" data-sec="pricing">اطلاعات و قیمت</a></li>
+      <li><a href="#contact" data-sec="contact">ارتباط با کارشناس</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main>
+  <!-- ================= SECTION 1: VIRTUAL SHOWROOM ================= -->
+  <section id="viewer">
+    <div class="wrap">
+      <span class="eyebrow">شوروم مجازی</span>
+      <h1 class="h1">دیوارپوش و کف‌پوش را روی اتاق خودتان ببینید</h1>
+      <p class="sub">مدل و رنگ را انتخاب کنید؛ تغییر بلافاصله روی اتاق اعمال می‌شود.</p>
+
+      <div class="layout">
+        <!-- Sidebar controls -->
+        <aside class="side side-col">
+          <div class="tabs" id="tabs">
+            <button class="tab active" data-tab="wall">دیوارپوش</button>
+            <button class="tab" data-tab="floor">کف‌پوش</button>
+          </div>
+
+          <h3>انتخاب محصول <button id="clearBtn" type="button">حذف از اتاق</button></h3>
+          <div class="plist" id="productList"></div>
+
+          <h3>رنگ‌های موجود</h3>
+          <div class="swatches" id="colorList"></div>
+          <div class="cname" id="colorName"></div>
+        </aside>
+
+        <!-- Room -->
+        <div class="room-col">
+          <div class="room-frame">
+            <div class="summary" id="summary"></div>
+            <div class="room-canvas-wrap">
+              <canvas id="roomCanvas" width="1200" height="720" aria-label="نمای اتاق"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= SECTION 2: placeholder ================= -->
+  <section id="pricing" class="ph-section">
+    <div>
+      <h2>اطلاعات و قیمت</h2>
+      <p>این بخش در مرحله بعد تکمیل می‌شود.</p>
+    </div>
+  </section>
+
+  <!-- ================= SECTION 3: placeholder ================= -->
+  <section id="contact" class="ph-section alt">
+    <div>
+      <h2>ارتباط با کارشناس</h2>
+      <p>این بخش در مرحله بعد تکمیل می‌شود.</p>
+    </div>
+  </section>
+</main>
+
+<!-- ================= ADMIN ================= -->
+<button class="admin-btn" id="adminBtn" title="مدیریت محصولات" aria-label="مدیریت محصولات">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+</button>
+
+<div class="modal" id="adminModal">
+  <div class="panel" role="dialog" aria-modal="true">
+    <div class="panel-head">
+      <h2>پنل مدیریت محصولات</h2>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost btn-sm" id="resetBtn">بازنشانی به پیش‌فرض</button>
+        <button class="btn btn-primary btn-sm" id="closeAdmin">بستن ✕</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="alist">
+        <button class="btn btn-primary" style="width:100%;margin-bottom:12px" id="newBtn">+ افزودن محصول جدید</button>
+        <div id="adminList"></div>
+      </div>
+      <div class="aform">
+        <h3 id="formTitle" style="margin:0 0 14px;font-size:15px;font-weight:800"></h3>
+        <div class="grid2">
+          <div class="field"><label>نام محصول</label><input id="fName" type="text" placeholder="مثلاً گرانیت‌پوش ماسه‌ای"></div>
+          <div class="field"><label>دسته‌بندی</label>
+            <select id="fCat"><option value="wall">دیوارپوش</option><option value="floor">کف‌پوش</option></select></div>
+          <div class="field"><label>قیمت (تومان)</label><input id="fPrice" type="number" min="0" step="1000"></div>
+          <div class="field"><label>واحد قیمت</label><input id="fUnit" type="text" placeholder="متر مربع"></div>
+        </div>
+
+        <div class="field">
+          <label>رنگ‌های موجود</label>
+          <div id="colorRows"></div>
+          <button type="button" class="btn btn-ghost btn-sm" id="addColor">+ افزودن رنگ</button>
+        </div>
+
+        <div class="field">
+          <label>تصویر بافت محصول (آدرس یا آپلود)</label>
+          <div style="display:flex;gap:12px;align-items:flex-start">
+            <div class="img-prev" id="imgPrev"></div>
+            <div style="flex:1;min-width:0">
+              <input id="fImgUrl" type="text" dir="ltr" placeholder="https://… یا images/wall-1.jpg">
+              <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+                <label class="btn btn-ghost btn-sm" style="cursor:pointer;margin:0;color:var(--olive)">آپلود تصویر
+                  <input type="file" id="fImgFile" accept="image/*" hidden></label>
+                <button type="button" class="btn btn-danger btn-sm" id="clearImg">حذف تصویر</button>
+                <span id="imgNote" style="font-size:11.5px;color:var(--muted)"></span>
+              </div>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:6px">اگر تصویر خالی باشد، بافت نمونه از روی رنگ ساخته می‌شود.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="field"><label>سبک بافت نمونه (وقتی تصویر ندارد)</label>
+          <select id="fPattern">
+            <option value="fleck">خال‌دار (گرانیتی)</option>
+            <option value="shag">پرزدار (موکتی)</option>
+            <option value="glitter">پولکی (براق)</option>
+            <option value="concrete">بتنی</option>
+          </select></div>
+        <div class="field"><label>توضیحات</label><textarea id="fDesc" rows="3"></textarea></div>
+        <div class="field"><label>مشخصات فنی (هر خط: عنوان: مقدار)</label>
+          <textarea id="fSpecs" rows="4" placeholder="ضخامت: ۳ میلی‌متر"></textarea></div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <button class="btn btn-primary" id="saveBtn">ذخیره محصول</button>
+          <button class="btn btn-danger" id="delBtn">حذف محصول</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* =====================================================================
+   1) PRODUCT DATA
+   ---------------------------------------------------------------------
+   Each product:
+   {
+     id:          unique string
+     name:        display name
+     category:    'wall' (دیوارپوش) | 'floor' (کف‌پوش)
+     pattern:     procedural fallback texture style: 'fleck' | 'shag' | 'glitter' | 'concrete'
+     image:       <<< TEXTURE IMAGE PATH/URL GOES HERE >>>
+                  e.g. 'images/granite-white.jpg' or 'https://site.com/tex.jpg'
+                  (square images work best). Leave '' to use the generated sample texture.
+                  Admin panel also lets you upload an image (stored in localStorage).
+     colors:      [{ name, hex, image? }]
+                  - hex: circle color + base color of the sample texture
+                  - image (optional): a separate texture image for that exact color.
+                    If a product has `image` but a color has none, the product image is
+                    used and colors other than the first are tinted with that hex.
+     price, unit, description, specs: [{label,value}]  (used later in "اطلاعات و قیمت")
+   }
+   ===================================================================== */
+const DEFAULT_PRODUCTS = [
+  /* ---------- دیوارپوش ---------- */
+  { id:'w1', name:'گرانیت‌پوش ماسه‌ای', category:'wall', pattern:'fleck',
+    image:'', // ← مسیر عکس بافت: مثلاً 'images/wall-granite.jpg'
+    colors:[
+      {name:'سفید یخی',  hex:'#E9E9E5'},
+      {name:'بژ ماسه‌ای', hex:'#D8CFBE'},
+      {name:'طوسی مروارید', hex:'#BDB9B0'},
+      {name:'قهوه‌ای خاکی', hex:'#8B7658'}
+    ],
+    price:1850000, unit:'متر مربع',
+    description:'پوشش دیواری با دانه‌های ریز سنگی و ظاهری گرانیتی، مناسب فضاهای مدرن و کلاسیک.',
+    specs:[{label:'ضخامت',value:'۳ میلی‌متر'},{label:'مقاومت',value:'قابل شست‌وشو'}] },
+
+  { id:'w2', name:'بتن‌نما صنعتی', category:'wall', pattern:'concrete',
+    image:'', // ← مسیر عکس بافت
+    colors:[
+      {name:'طوسی روشن', hex:'#A4A19D'},
+      {name:'طوسی دودی', hex:'#787672'},
+      {name:'کرم بتنی',  hex:'#BDB4A4'}
+    ],
+    price:2200000, unit:'متر مربع',
+    description:'بافت بتن صیقل‌نخورده با منافذ طبیعی برای فضاهای صنعتی و مینیمال.',
+    specs:[{label:'ضخامت',value:'۴ میلی‌متر'},{label:'سطح',value:'مات'}] },
+
+  { id:'w3', name:'پولکی زمردی', category:'wall', pattern:'glitter',
+    image:'', // ← مسیر عکس بافت
+    colors:[
+      {name:'سبز زمردی',  hex:'#1E4036'},
+      {name:'طلایی عتیقه', hex:'#6B5A2A'},
+      {name:'مشکی براق',  hex:'#232326'}
+    ],
+    price:2650000, unit:'متر مربع',
+    description:'دیوارپوش لوکس با ذرات براق و درخشش ظریف.',
+    specs:[{label:'ضخامت',value:'۳ میلی‌متر'},{label:'سطح',value:'پولکی براق'}] },
+
+  /* ---------- کف‌پوش ---------- */
+  { id:'f1', name:'موکت پرزدار شاگی', category:'floor', pattern:'shag',
+    image:'', // ← مسیر عکس بافت
+    colors:[
+      {name:'ذغالی', hex:'#3B3B3D'},
+      {name:'طوسی',  hex:'#85858A'},
+      {name:'کرم',   hex:'#CFC6B4'}
+    ],
+    price:1350000, unit:'متر مربع',
+    description:'کف‌پوش نرم و پرزدار با حس گرم و راحت.',
+    specs:[{label:'ارتفاع پرز',value:'۱۲ میلی‌متر'},{label:'جنس',value:'پلی‌پروپیلن'}] },
+
+  { id:'f2', name:'موکت ماسه‌ای', category:'floor', pattern:'fleck',
+    image:'', // ← مسیر عکس بافت
+    colors:[
+      {name:'قهوه‌ای خاکی', hex:'#8A6F4E'},
+      {name:'خاکی-طوسی',   hex:'#7C7367'},
+      {name:'شنی',          hex:'#B7A68A'}
+    ],
+    price:1100000, unit:'متر مربع',
+    description:'کف‌پوش خال‌دار با رنگ‌های خاکی، مقاوم در برابر لکه و رفت‌وآمد.',
+    specs:[{label:'ارتفاع پرز',value:'۶ میلی‌متر'},{label:'مقاومت',value:'ضدلکه'}] },
+
+  { id:'f3', name:'کف‌پوش پولکی برنزی', category:'floor', pattern:'glitter',
+    image:'', // ← مسیر عکس بافت
+    colors:[
+      {name:'برنزی',      hex:'#5A4B25'},
+      {name:'سبز جنگلی', hex:'#23453A'}
+    ],
+    price:1750000, unit:'متر مربع',
+    description:'کف‌پوش با درخشش ملایم برای فضاهای خاص.',
+    specs:[{label:'ضخامت',value:'۵ میلی‌متر'}] }
+];
+
+/* =====================================================================
+   2) STORAGE (localStorage – admin changes persist in the browser)
+   ===================================================================== */
+const STORAGE_KEY = 'showroom_products_v1';
+const clone = o => JSON.parse(JSON.stringify(o));
+function loadProducts(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw){ const a = JSON.parse(raw); if(Array.isArray(a)) return a; }
+  }catch(e){}
+  return clone(DEFAULT_PRODUCTS);
+}
+function persist(){
+  try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(products)); return true; }
+  catch(e){ alert('ذخیره‌سازی ناموفق بود (احتمالاً حجم تصویر زیاد است).'); return false; }
+}
+
+/* =====================================================================
+   3) HELPERS
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fa = n => Number(n||0).toLocaleString('fa-IR');
+const CAT = {wall:'دیوارپوش', floor:'کف‌پوش'};
+function hashStr(s){ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619);} return h>>>0; }
+function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; } }
+function hexRgb(h){ h=(h||'#cccccc').replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join(''); const n=parseInt(h,16)||0; return [n>>16&255,n>>8&255,n&255]; }
+const clamp = v => Math.max(0,Math.min(255,v));
+function shade(hex,f){ const [r,g,b]=hexRgb(hex); return `rgb(${clamp(r*f)|0},${clamp(g*f)|0},${clamp(b*f)|0})`; }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),2200); }
+
+/* =====================================================================
+   4) TEXTURE ENGINE
+   - If a product/color has an image → use it (center-cropped to a 256px tile).
+   - Otherwise → generate a procedural, seamless sample texture from the hex color.
+   ===================================================================== */
+const TILE = 256;
+const tileCache = new Map();
+const imgCache = new Map(); // url -> {img, ok, done}
+
+function proceduralTile(pattern, hex, seed){
+  const c = document.createElement('canvas'); c.width = c.height = TILE;
+  const ctx = c.getContext('2d');
+  const rnd = mulberry32(hashStr(seed));
+  const [r,g,b] = hexRgb(hex);
+  const amp = {fleck:16, shag:30, glitter:22, concrete:20}[pattern] || 16;
+  const base = pattern==='glitter' ? 0.62 : 1;
+
+  // per-pixel grain
+  const id = ctx.createImageData(TILE,TILE), d = id.data;
+  for(let i=0;i<d.length;i+=4){
+    const n=(rnd()-.5)*amp;
+    d[i]=clamp(r*base+n); d[i+1]=clamp(g*base+n); d[i+2]=clamp(b*base+n); d[i+3]=255;
+  }
+  ctx.putImageData(id,0,0);
+
+  // draw a dot, wrapped around the edges so the tile is seamless
+  function dot(x,y,rad,col,a){
+    ctx.globalAlpha=a; ctx.fillStyle=col;
+    for(const ox of [-TILE,0,TILE]) for(const oy of [-TILE,0,TILE]){
+      const X=x+ox, Y=y+oy;
+      if(X<-rad||X>TILE+rad||Y<-rad||Y>TILE+rad) continue;
+      ctx.beginPath(); ctx.arc(X,Y,rad,0,6.283); ctx.fill();
+    }
+  }
+  const R = (a,b2)=>a+rnd()*(b2-a);
+
+  if(pattern==='fleck'){
+    for(let i=0;i<2600;i++){
+      const t=rnd(), x=rnd()*TILE, y=rnd()*TILE, rad=R(.6,1.7);
+      if(t<.48) dot(x,y,rad,'#141414',.85);
+      else if(t<.78) dot(x,y,rad,'#ffffff',.7);
+      else dot(x,y,rad,shade(hex,.72),.8);
+    }
+  } else if(pattern==='shag'){
+    for(let i=0;i<6000;i++) dot(rnd()*TILE,rnd()*TILE,R(1.5,4),shade(hex,rnd()<.5?1.28:.7),.22);
+    for(let i=0;i<2600;i++) dot(rnd()*TILE,rnd()*TILE,R(.8,2),shade(hex,.3),.5);
+    for(let i=0;i<1600;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.1),shade(hex,1.7),.55);
+  } else if(pattern==='glitter'){
+    for(let i=0;i<3000;i++) dot(rnd()*TILE,rnd()*TILE,R(.7,1.3),'#000',.4);
+    for(let i=0;i<5200;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.3),shade(hex,R(1.7,2.5)),R(.5,.9));
+    for(let i=0;i<420;i++)  dot(rnd()*TILE,rnd()*TILE,R(.5,1),'#ffffff',.75);
+  } else { // concrete
+    for(let i=0;i<46;i++) dot(rnd()*TILE,rnd()*TILE,R(20,52),shade(hex,rnd()<.5?1.12:.88),.07);
+    for(let i=0;i<4200;i++) dot(rnd()*TILE,rnd()*TILE,R(.6,1.4),shade(hex,rnd()<.5?1.22:.8),.3);
+    for(let i=0;i<90;i++){ const x=rnd()*TILE,y=rnd()*TILE,rad=R(1,2.4);
+      dot(x,y,rad,shade(hex,.3),.7); dot(x+1,y+1,rad*.6,shade(hex,1.3),.35); }
+  }
+  ctx.globalAlpha=1;
+  return c;
+}
+
+function imageTile(img, tintHex){
+  const c=document.createElement('canvas'); c.width=c.height=TILE;
+  const ctx=c.getContext('2d');
+  const s=Math.min(img.naturalWidth,img.naturalHeight)||1;
+  ctx.drawImage(img,(img.naturalWidth-s)/2,(img.naturalHeight-s)/2,s,s,0,0,TILE,TILE);
+  if(tintHex){ // recolor image-based texture for non-default colors
+    ctx.globalCompositeOperation='color'; ctx.globalAlpha=.6; ctx.fillStyle=tintHex; ctx.fillRect(0,0,TILE,TILE);
+    ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1;
+  }
+  return c;
+}
+
+function getTile(p, ci){
+  const col = p.colors[ci] || p.colors[0] || {hex:'#cccccc',name:''};
+  const url = col.image || p.image || '';
+  const ownImage = !!col.image;
+  const key = [p.id,ci,col.hex,p.pattern,hashStr(url)].join('|');
+  if(tileCache.has(key)) return tileCache.get(key);
+
+  if(url){
+    let e = imgCache.get(url);
+    if(!e){
+      e = {img:new Image(), ok:false, done:false};
+      imgCache.set(url,e);
+      e.img.onload = ()=>{ e.ok=true; e.done=true; tileCache.delete(key+'|tmp'); renderAll(); };
+      e.img.onerror = ()=>{ e.done=true; renderAll(); };
+      e.img.src = url;
+    }
+    if(e.done && e.ok){
+      const t = imageTile(e.img, (!ownImage && ci>0) ? col.hex : null);
+      tileCache.set(key,t); return t;
+    }
+    if(!e.done){ // still loading → temporary procedural tile
+      const tk=key+'|tmp';
+      if(!tileCache.has(tk)) tileCache.set(tk, proceduralTile(p.pattern,col.hex,p.id+col.hex));
+      return tileCache.get(tk);
+    }
+  }
+  const t = proceduralTile(p.pattern, col.hex, p.id+'|'+col.hex);
+  tileCache.set(key,t); return t;
+}
+function tileURL(t){ return t._url || (t._url = t.toDataURL('image/jpeg',.8)); }
+
+// Prepared strips used by the perspective renderer
+function surf(t){
+  if(t._s) return t._s;
+  const tall=document.createElement('canvas'); tall.width=TILE*2; tall.height=TILE*3;
+  const tc=tall.getContext('2d');
+  for(let x=0;x<2;x++) for(let y=0;y<3;y++) tc.drawImage(t,x*TILE,y*TILE);
+  const wide=document.createElement('canvas'); wide.width=TILE*NT; wide.height=TILE*2;
+  const wc=wide.getContext('2d');
+  for(let x=0;x<NT;x++) for(let y=0;y<2;y++) wc.drawImage(t,x*TILE,y*TILE);
+  return (t._s={tall,wide});
+}
+
+/* =====================================================================
+   5) ROOM RENDERER – one-point perspective on <canvas>
+   Layers: ceiling / back wall / left wall / right wall / floor (+ baseboards)
+   Walls & floor are separate layers so each can be textured independently;
+   shading overlays keep natural light & shadow on any texture.
+   ===================================================================== */
+const canvas = $('#roomCanvas'), ctx = canvas.getContext('2d');
+/* Geometry (one-point perspective, modelled on the reference photos):
+   - the frame is a crop of a bigger room, so the side walls run off the edges
+   - m = scale relative to the back wall (m=1 → back wall, m>1 → closer to camera)
+   - world units = back-wall pixels (the back wall is WB px wide and HB px high) */
+const W=1200, H=720;
+const VX=W/2, VY=H*.40;                           // vanishing point
+const BX0=150, BX1=W-150, BY0=100, BY1=480;       // back wall rectangle
+const WB=BX1-BX0, HB=BY1-BY0;
+const NT=6;                                       // texture tiles across the back wall
+const TW=WB/NT;                                   // world size of one texture tile
+const DCAM=WB*1.1;                                // camera distance from back wall
+const MX=VX/(VX-BX0);                             // m at the left/right frame edge
+const MY=(H-VY)/(BY1-VY);                         // m at the bottom frame edge
+const WALL_PLAIN='#f3f2ee', FLOOR_PLAIN='#eae7e0', CEIL='#f8f7f3', TRIM='#f9f8f5';
+
+function poly(pts){ ctx.beginPath(); pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.closePath(); }
+function shadeRegion(pts, grad){ ctx.save(); poly(pts); ctx.clip(); ctx.fillStyle=grad; ctx.fillRect(0,0,W,H); ctx.restore(); }
+function lin(x0,y0,x1,y1,stops){ const g=ctx.createLinearGradient(x0,y0,x1,y1); stops.forEach(s=>g.addColorStop(s[0],s[1])); return g; }
+// screen y of a point on a side wall: wy = world distance below the ceiling, m = depth scale
+function wallY(wy,m){ return VY+((BY0+wy)-VY)*m; }
+// side-wall trim band (crown molding / baseboard) between world heights a..b, as polygon for both walls
+function trimPoly(side,a,b){
+  const xe = side<0 ? 0 : W, xb = side<0 ? BX0 : BX1;
+  return [[xe,wallY(a,MX)],[xb,wallY(a,1)],[xb,wallY(b,1)],[xe,wallY(b,MX)]];
+}
+
+function sideCol(img,x,m){
+  const top=wallY(0,m), bot=wallY(HB,m);
+  const a=(DCAM/TW)*(1-1/m), da=(DCAM/TW)/(m*m)/(VX-BX0);   // depth along the wall, in tiles
+  const sx=(a%1)*TILE, sw=Math.max(1,da*TILE);
+  ctx.drawImage(img,sx,0,sw,TILE*(HB/TW),x,top,1,bot-top+.6);
+}
+
+function drawRoom(wallTile, floorTile){
+  ctx.clearRect(0,0,W,H);
+  const yT=wallY(0,MX), yB=wallY(HB,MX);      // wall top/bottom at the frame edge
+  const P = {
+    L:[[0,yT],[BX0,BY0],[BX0,BY1],[0,yB]],
+    R:[[W,yT],[BX1,BY0],[BX1,BY1],[W,yB]],
+    B:[[BX0,BY0],[BX1,BY0],[BX1,BY1],[BX0,BY1]],
+    C:[[0,0],[W,0],[W,yT],[BX1,BY0],[BX0,BY0],[0,yT]],
+    F:[[0,H],[W,H],[W,yB],[BX1,BY1],[BX0,BY1],[0,yB]]
+  };
+
+  /* ---- ceiling (plain white, with a soft recessed light panel like the reference) ---- */
+  ctx.fillStyle=CEIL; poly(P.C); ctx.fill();
+  shadeRegion(P.C, lin(0,0,0,BY0+10,[[0,'rgba(30,26,18,.03)'],[1,'rgba(30,26,18,.11)']]));
+  const cp=(m0,m1,k)=>{ const hw=WB*.30*k; return [[VX-hw*m0,wallY(0,m0)],[VX+hw*m0,wallY(0,m0)],[VX+hw*m1,wallY(0,m1)],[VX-hw*m1,wallY(0,m1)]]; };
+  ctx.fillStyle='rgba(25,22,14,.07)'; poly(cp(1.035,1.34,1.07)); ctx.fill();   // recess edge
+  ctx.save(); ctx.shadowColor='rgba(255,255,255,.95)'; ctx.shadowBlur=34;
+  ctx.fillStyle='#fff'; poly(cp(1.06,1.31,1)); ctx.fill(); ctx.restore();
+
+  /* ---- back wall ---- */
+  if(wallTile){
+    ctx.save(); poly(P.B); ctx.clip();
+    const k=TW/TILE;
+    ctx.translate(BX0,BY0); ctx.scale(k,k);
+    ctx.fillStyle=ctx.createPattern(wallTile,'repeat');
+    ctx.fillRect(0,0,WB/k+2,HB/k+2);
+    ctx.restore();
+  } else { ctx.fillStyle=WALL_PLAIN; poly(P.B); ctx.fill(); }
+
+  /* ---- side walls ---- */
+  if(wallTile){
+    const S=surf(wallTile).tall;
+    for(let x=0;x<BX0;x++) sideCol(S,x,(VX-(x+.5))/(VX-BX0));
+    for(let x=BX1;x<W;x++) sideCol(S,x,((x+.5)-VX)/(VX-BX0));
+  } else {
+    ctx.fillStyle=WALL_PLAIN; poly(P.L); ctx.fill(); poly(P.R); ctx.fill();
+  }
+
+  /* ---- floor (scanline perspective mapping) ---- */
+  if(floorTile){
+    const S=surf(floorTile).wide;
+    for(let y=BY1;y<H;y++){
+      const m=(y+.5-VY)/(BY1-VY), hw=(WB/2)*m;
+      const a=(DCAM/TW)*(1-1/m), da=(DCAM/TW)/(m*m)/(BY1-VY);
+      ctx.drawImage(S,0,(a%1)*TILE,TILE*NT,Math.max(1,da*TILE),VX-hw,y,hw*2,1.6);
+    }
+  } else { ctx.fillStyle=FLOOR_PLAIN; poly(P.F); ctx.fill(); }
+
+  /* ---- trims: crown molding + baseboard (always plain white, like the references) ---- */
+  const band=(a,b,fill)=>{
+    ctx.fillStyle=fill;
+    ctx.fillRect(BX0,BY0+a,WB,b-a);
+    poly(trimPoly(-1,a,b)); ctx.fill();
+    poly(trimPoly(1,a,b));  ctx.fill();
+  };
+  band(0,17,TRIM);            // crown face
+  band(17,20,'#e6e4de');      // crown underside
+  band(20,22,'#efede8');
+  band(HB-32,HB-2,TRIM);      // baseboard face
+  band(HB-32,HB-29,'#eceae4');// baseboard top bevel
+  band(HB-2,HB,'#d9d6cf');    // contact shadow
+  // fine joint lines
+  ctx.strokeStyle='rgba(60,55,40,.14)'; ctx.lineWidth=1;
+  ctx.beginPath();
+  [17,HB-32].forEach(wy=>{
+    ctx.moveTo(0,wallY(wy,MX)); ctx.lineTo(BX0,wallY(wy,1)); ctx.lineTo(BX1,wallY(wy,1)); ctx.lineTo(W,wallY(wy,MX));
+  });
+  ctx.stroke();
+  // inner vertical corners
+  ctx.strokeStyle='rgba(60,55,40,.10)';
+  ctx.beginPath(); ctx.moveTo(BX0,BY0+22); ctx.lineTo(BX0,BY1-32); ctx.moveTo(BX1,BY0+22); ctx.lineTo(BX1,BY1-32); ctx.stroke();
+
+  /* ---- natural light & shadow overlays (keep realism on any texture) ---- */
+  shadeRegion(P.L, lin(0,0,BX0,0,[[0,'rgba(25,22,14,.10)'],[1,'rgba(25,22,14,.22)']]));
+  shadeRegion(P.R, lin(BX1,0,W,0,[[0,'rgba(25,22,14,.18)'],[1,'rgba(25,22,14,.08)']]));
+  const rg=ctx.createRadialGradient(VX,VY-20,40,VX,VY-20,600);
+  rg.addColorStop(0,'rgba(255,255,255,.07)'); rg.addColorStop(1,'rgba(25,22,14,.15)');
+  shadeRegion(P.B, rg);
+  shadeRegion(P.B, lin(0,BY0,0,BY0+230,[[0,'rgba(255,255,255,.22)'],[1,'rgba(255,255,255,0)']]));   // light spill from ceiling
+  shadeRegion(P.B, lin(0,BY0+22,0,BY0+62,[[0,'rgba(25,22,14,.10)'],[1,'rgba(25,22,14,0)']]));        // crown shadow
+  shadeRegion(P.B, lin(BX0,0,BX0+70,0,[[0,'rgba(25,22,14,.14)'],[1,'rgba(25,22,14,0)']]));          // corner occlusion
+  shadeRegion(P.B, lin(BX1,0,BX1-70,0,[[0,'rgba(25,22,14,.14)'],[1,'rgba(25,22,14,0)']]));
+  shadeRegion(P.L, lin(BX0,0,BX0-50,0,[[0,'rgba(25,22,14,.14)'],[1,'rgba(25,22,14,0)']]));
+  shadeRegion(P.R, lin(BX1,0,BX1+50,0,[[0,'rgba(25,22,14,.14)'],[1,'rgba(25,22,14,0)']]));
+  shadeRegion(P.F, lin(0,BY1,0,H,[[0,'rgba(25,22,14,.24)'],[.45,'rgba(25,22,14,.07)'],[1,'rgba(25,22,14,0)']]));
+  const lg=ctx.createRadialGradient(VX,BY1+110,10,VX,BY1+110,620);
+  lg.addColorStop(0,'rgba(255,255,255,.20)'); lg.addColorStop(1,'rgba(255,255,255,0)');
+  shadeRegion(P.F, lg);
+  // soft overall vignette
+  const vg=ctx.createRadialGradient(VX,VY,H*.45,VX,VY,W*.75);
+  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(20,18,10,.12)');
+  ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
+}
+
+/* =====================================================================
+   6) APP STATE + UI RENDERING
+   ===================================================================== */
+let products = loadProducts();
+const state = { tab:'wall', sel:{ wall:undefined, floor:undefined } }; // sel[cat] = {pid,ci} | false (none)
+
+const byId = id => products.find(p=>p.id===id);
+const ofCat = c => products.filter(p=>p.category===c);
+
+function ensureSelection(){
+  ['wall','floor'].forEach(cat=>{
+    const s = state.sel[cat];
+    if(s===false) return;
+    const p = s && byId(s.pid);
+    if(!p || p.category!==cat){
+      const f = ofCat(cat)[0];
+      state.sel[cat] = f ? {pid:f.id,ci:0} : null;
+    } else if(s.ci >= p.colors.length) s.ci = 0;
+  });
+}
+function current(cat){
+  const s=state.sel[cat]; if(!s) return null;
+  const p=byId(s.pid); return p?{p,ci:s.ci,color:p.colors[s.ci]||p.colors[0]}:null;
+}
+
+function renderTabs(){
+  document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===state.tab));
+}
+function renderProducts(){
+  const list = ofCat(state.tab), box=$('#productList');
+  if(!list.length){ box.innerHTML='<div class="empty">محصولی در این دسته ثبت نشده است.</div>'; return; }
+  const sel = state.sel[state.tab];
+  box.innerHTML = list.map(p=>{
+    const active = sel && sel.pid===p.id;
+    const ci = active ? sel.ci : 0;
+    const bg = p.image && !(p.colors[ci]&&p.colors[ci].image) ? p.image : (p.colors[ci]&&p.colors[ci].image) || tileURL(getTile(p,ci));
+    return `<button class="pcard ${active?'active':''}" data-id="${esc(p.id)}">
+      <div class="thumb" style="background-image:url('${bg.replace(/'/g,"%27")}')">${p.image?'':'<span class="ph">نمونه بافت</span>'}</div>
+      <div class="nm">${esc(p.name)}</div>
+      <div class="pr">${fa(p.price)} تومان / ${esc(p.unit||'')}</div>
+    </button>`;
+  }).join('');
+}
+function renderColors(){
+  const box=$('#colorList'), cur=current(state.tab);
+  if(!cur){ box.innerHTML='<span style="font-size:13px;color:var(--muted)">ابتدا یک محصول انتخاب کنید.</span>'; $('#colorName').textContent=''; return; }
+  box.innerHTML = cur.p.colors.map((c,i)=>
+    `<button class="swatch ${i===cur.ci?'active':''}" data-ci="${i}" style="background:${esc(c.hex)}" title="${esc(c.name)}" aria-label="${esc(c.name)}"></button>`).join('');
+  $('#colorName').textContent = 'رنگ انتخابی: ' + (cur.color.name || cur.color.hex);
+}
+function renderSummary(){
+  $('#summary').innerHTML = ['wall','floor'].map(cat=>{
+    const c=current(cat);
+    return c ? `<div class="chip"><span class="dot" style="background:${esc(c.color.hex)}"></span>
+        <div><small>${CAT[cat]}</small><b>${esc(c.p.name)}</b> — ${esc(c.color.name||c.color.hex)}</div></div>`
+      : `<div class="chip none"><span class="dot"></span><div><small>${CAT[cat]}</small><b>سفید ساده</b></div></div>`;
+  }).join('');
+}
+function renderRoom(animate){
+  const w=current('wall'), f=current('floor');
+  drawRoom(w?getTile(w.p,w.ci):null, f?getTile(f.p,f.ci):null);
+  if(animate && canvas.animate) canvas.animate([{opacity:.65},{opacity:1}],{duration:260,easing:'ease-out'});
+}
+function renderAll(animate){
+  ensureSelection(); renderTabs(); renderProducts(); renderColors(); renderSummary(); renderRoom(animate);
+}
+
+// ---- Sidebar events ----
+$('#tabs').addEventListener('click',e=>{ const b=e.target.closest('.tab'); if(!b) return; state.tab=b.dataset.tab; renderTabs(); renderProducts(); renderColors(); });
+$('#productList').addEventListener('click',e=>{ const c=e.target.closest('.pcard'); if(!c) return; state.sel[state.tab]={pid:c.dataset.id,ci:0}; renderAll(true); });
+$('#colorList').addEventListener('click',e=>{ const s=e.target.closest('.swatch'); if(!s) return; const cur=state.sel[state.tab]; if(!cur) return; cur.ci=+s.dataset.ci; renderAll(true); });
+$('#clearBtn').addEventListener('click',()=>{ state.sel[state.tab]=false; renderAll(true); });
+
+/* =====================================================================
+   7) NAVBAR – hide on scroll down, show on scroll up + active link
+   ===================================================================== */
+(function(){
+  const nav=$('#nav'); let last=window.scrollY, ticking=false;
+  const links=[...document.querySelectorAll('.nav a')];
+  function onScroll(){
+    const y=window.scrollY;
+    if(y>last+4 && y>80) nav.classList.add('hidden-nav');
+    else if(y<last-4 || y<=80) nav.classList.remove('hidden-nav');
+    last=y;
+    let act='viewer';
+    ['viewer','pricing','contact'].forEach(id=>{ const el=document.getElementById(id); if(el.getBoundingClientRect().top<=window.innerHeight*.4) act=id; });
+    links.forEach(a=>a.classList.toggle('active',a.dataset.sec===act));
+    ticking=false;
+  }
+  window.addEventListener('scroll',()=>{ if(!ticking){ ticking=true; requestAnimationFrame(onScroll); } },{passive:true});
+})();
+
+/* =====================================================================
+   8) ADMIN PANEL
+   NOTE: no authentication in this skeleton — add a password / backend later.
+   ===================================================================== */
+const adm = { editId:null, colors:[], image:'' };
+const modal = $('#adminModal');
+
+function openAdmin(){ modal.classList.add('open'); document.body.style.overflow='hidden'; renderAdminList(); if(adm.editId===null && !adm.started){ startNew(); adm.started=true; } }
+function closeAdmin(){ modal.classList.remove('open'); document.body.style.overflow=''; }
+$('#adminBtn').onclick=openAdmin;
+$('#closeAdmin').onclick=closeAdmin;
+modal.addEventListener('click',e=>{ if(e.target===modal) closeAdmin(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeAdmin(); });
+
+function renderAdminList(){
+  $('#adminList').innerHTML = products.length ? products.map(p=>{
+    const bg = p.image || tileURL(getTile(p,0));
+    return `<button class="aitem ${p.id===adm.editId?'active':''}" data-id="${esc(p.id)}">
+      <span class="th" style="background-image:url('${bg.replace(/'/g,"%27")}')"></span>
+      <span><b>${esc(p.name)}</b><small>${CAT[p.category]} · ${p.colors.length} رنگ</small></span></button>`;
+  }).join('') : '<div class="empty">محصولی وجود ندارد.</div>';
+}
+$('#adminList').addEventListener('click',e=>{ const b=e.target.closest('.aitem'); if(b) editProduct(b.dataset.id); });
+
+function renderColorRows(){
+  $('#colorRows').innerHTML = adm.colors.map((c,i)=>
+    `<div class="crow" data-i="${i}">
+      <input type="color" value="${esc(c.hex)}">
+      <input type="text" placeholder="نام رنگ" value="${esc(c.name)}">
+      <button type="button" class="btn btn-danger btn-sm" data-del="${i}">✕</button></div>`).join('');
+}
+function syncColors(){
+  adm.colors = [...document.querySelectorAll('#colorRows .crow')].map((row,i)=>({
+    ...(adm.colors[i]||{}),
+    hex: row.querySelector('input[type=color]').value,
+    name: row.querySelector('input[type=text]').value.trim()
+  }));
+}
+$('#addColor').onclick=()=>{ syncColors(); adm.colors.push({name:'',hex:'#cccccc'}); renderColorRows(); };
+$('#colorRows').addEventListener('click',e=>{ const b=e.target.closest('[data-del]'); if(!b) return; syncColors(); adm.colors.splice(+b.dataset.del,1); renderColorRows(); });
+
+function updateImgUI(){
+  const isData = adm.image.startsWith('data:');
+  $('#fImgUrl').value = isData ? '' : adm.image;
+  $('#imgNote').textContent = isData ? 'تصویر آپلودشده' : '';
+  $('#imgPrev').style.backgroundImage = adm.image ? `url('${adm.image.replace(/'/g,"%27")}')` : 'none';
+}
+$('#fImgUrl').addEventListener('input',e=>{ adm.image=e.target.value.trim(); updateImgUI_preview(); });
+function updateImgUI_preview(){ $('#imgPrev').style.backgroundImage = adm.image ? `url('${adm.image.replace(/'/g,"%27")}')` : 'none'; }
+$('#clearImg').onclick=()=>{ adm.image=''; updateImgUI(); };
+$('#fImgFile').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    const im=new Image();
+    im.onload=()=>{ // downscale before saving to localStorage
+      const m=Math.min(512/Math.max(im.width,im.height),1);
+      const c=document.createElement('canvas'); c.width=Math.round(im.width*m); c.height=Math.round(im.height*m);
+      c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+      adm.image=c.toDataURL('image/jpeg',.85); updateImgUI();
+    };
+    im.src=rd.result;
+  };
+  rd.readAsDataURL(f); e.target.value='';
+});
+
+function fillForm(p){
+  $('#formTitle').textContent = adm.editId ? 'ویرایش محصول' : 'محصول جدید';
+  $('#fName').value=p.name; $('#fCat').value=p.category; $('#fPrice').value=p.price; $('#fUnit').value=p.unit||'';
+  $('#fPattern').value=p.pattern||'fleck'; $('#fDesc').value=p.description||'';
+  $('#fSpecs').value=(p.specs||[]).map(s=>`${s.label}: ${s.value}`).join('\n');
+  adm.colors=clone(p.colors); adm.image=p.image||'';
+  renderColorRows(); updateImgUI();
+  $('#delBtn').style.display = adm.editId ? '' : 'none';
+}
+function startNew(){
+  adm.editId=null;
+  fillForm({name:'',category:state.tab,pattern:'fleck',price:0,unit:'متر مربع',description:'',specs:[],image:'',colors:[{name:'',hex:'#cccccc'}]});
+  renderAdminList();
+}
+function editProduct(id){ const p=byId(id); if(!p) return; adm.editId=id; fillForm(p); renderAdminList(); }
+$('#newBtn').onclick=startNew;
+
+$('#saveBtn').onclick=()=>{
+  syncColors();
+  const name=$('#fName').value.trim();
+  if(!name){ toast('نام محصول را وارد کنید'); $('#fName').focus(); return; }
+  const colors = adm.colors.filter(c=>c.hex).map((c,i)=>({...c,name:c.name||`رنگ ${i+1}`}));
+  if(!colors.length) colors.push({name:'پیش‌فرض',hex:'#cccccc'});
+  const specs = $('#fSpecs').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
+    const i=l.search(/[:：]/); return i<0?{label:l,value:''}:{label:l.slice(0,i).trim(),value:l.slice(i+1).trim()};
+  });
+  const data={
+    id: adm.editId || 'p'+Date.now(),
+    name, category:$('#fCat').value, pattern:$('#fPattern').value,
+    image:adm.image, colors,
+    price:Math.max(0,+$('#fPrice').value||0), unit:$('#fUnit').value.trim(),
+    description:$('#fDesc').value.trim(), specs
+  };
+  const old=clone(products);
+  const idx=products.findIndex(p=>p.id===data.id);
+  if(idx>=0) products[idx]=data; else products.push(data);
+  if(!persist()){ products=old; return; }
+  adm.editId=data.id;
+  tileCache.clear();
+  state.tab=data.category;           // jump to the edited category so the change is visible
+  renderAll(true); renderAdminList(); $('#formTitle').textContent='ویرایش محصول'; $('#delBtn').style.display='';
+  toast('محصول ذخیره شد و در شوروم اعمال شد ✓');
+};
+$('#delBtn').onclick=()=>{
+  if(!adm.editId || !confirm('این محصول حذف شود؟')) return;
+  products=products.filter(p=>p.id!==adm.editId); persist(); tileCache.clear();
+  renderAll(true); startNew(); toast('محصول حذف شد');
+};
+$('#resetBtn').onclick=()=>{
+  if(!confirm('همه محصولات به حالت پیش‌فرض برگردند؟')) return;
+  products=clone(DEFAULT_PRODUCTS); persist(); tileCache.clear();
+  state.sel={wall:undefined,floor:undefined}; renderAll(true); startNew(); toast('بازنشانی شد');
+};
+
+/* ---------- init ---------- */
+renderAll(false);
+</script>
+</body>
+</html>
