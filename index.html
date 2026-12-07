@@ -57,6 +57,12 @@
   #roomStage canvas{width:100%;height:100%;display:block;touch-action:none;outline:none}
   .room-canvas-wrap.flash{animation:roomFlash .38s ease-out}
   @keyframes roomFlash{0%{opacity:.62}100%{opacity:1}}
+  .room-views{position:absolute;top:8px;left:8px;z-index:3;display:flex;gap:6px;flex-wrap:wrap;font-family:'Vazirmatn',sans-serif}
+  .room-views[hidden]{display:none}
+  .room-views button{border:1px solid var(--line);background:rgba(251,249,244,.9);backdrop-filter:blur(6px);color:var(--olive);
+    font-family:inherit;font-size:10.5px;font-weight:600;padding:5px 10px;border-radius:999px;cursor:pointer;transition:.2s;line-height:1.6}
+  .room-views button:hover{background:#fff;border-color:var(--olive-2);transform:translateY(-1px)}
+  .room-views button.on{background:var(--olive);color:#fff;border-color:var(--olive)}
   .room-hint{position:absolute;top:8px;right:8px;z-index:3;background:rgba(251,249,244,.82);backdrop-filter:blur(6px);border:1px solid var(--line);color:var(--muted);font-size:10.5px;padding:4px 10px;border-radius:999px;line-height:1.7;pointer-events:none;font-family:'Vazirmatn',sans-serif}
   .room-load{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:linear-gradient(180deg,#F6F3EC,#EDEAE2);color:var(--muted);font-size:12.5px;line-height:1.8;transition:opacity .45s ease}
   .room-load.hide{opacity:0;pointer-events:none}
@@ -186,6 +192,12 @@
             <div class="summary" id="summary"></div>
             <div class="room-canvas-wrap" id="roomWrap">
               <div id="roomStage" aria-label="نمای سه‌بعدی اتاق"></div>
+              <div class="room-views" id="roomViews" hidden>
+                <button type="button" data-view="home" class="on">نمای کامل</button>
+                <button type="button" data-view="left">دیوار چپ</button>
+                <button type="button" data-view="right">دیوار راست</button>
+                <button type="button" data-view="main">دیوار روبرو</button>
+              </div>
               <div class="room-hint">بکشید تا بچرخد · اسکرول = زوم</div>
               <div class="room-load" id="roomLoad">
                 <span class="spin"></span>
@@ -419,8 +431,11 @@ function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('sh
    - normal map          → LinearSRGBColorSpace (tangent-space, RepeatWrapping)
    - Every product/colour gets:  map + normalMap  (+ roughness/metalness values)
    ===================================================================== */
-const TILE = 256;
-const tileCache = new Map();   // "url|hex|pattern" -> {map, normal}   (source canvases)
+/* High-res seamless tile: 1024² keeps the grain crisp when the user zooms onto a wall.
+   (256² looked soft / stretched up close.) Procedural drawing is resolution-independent,
+   because every radius/count below is expressed relative to TILE. */
+const TILE = 1024;
+const tileCache = new Map();   // "url|hex|pattern" -> {map, normal, t3}   (source canvases)
 const imgCache  = new Map();   // url -> {img, ok, done}
 const canvasURLs = new WeakMap(); // canvas -> dataURL (fast lookup for thumbnails)
 
@@ -429,18 +444,26 @@ function proceduralTile(pattern, hex, seed){
   const ctx = c.getContext('2d');
   const rnd = mulberry32(hashStr(seed));
   const [r,g,b] = hexRgb(hex);
-  const amp = {fleck:16, shag:30, glitter:22, concrete:20}[pattern] || 16;
+  const amp = {fleck:16, shag:26, glitter:22, concrete:20}[pattern] || 16;
   const base = pattern==='glitter' ? 0.62 : 1;
+  const S = TILE / 256;                       // design scale (was authored at 256²)
 
-  // per-pixel grain
-  const id = ctx.createImageData(TILE,TILE), d = id.data;
-  for(let i=0;i<d.length;i+=4){
+  /* ---- per-pixel grain (written through a small tile, then upscaled smoothly:
+         1M pixels of JS per texture is slow on mobile) ---- */
+  const gs = 256;
+  const gcv = document.createElement('canvas'); gcv.width = gcv.height = gs;
+  const gx = gcv.getContext('2d');
+  const gid = gx.createImageData(gs,gs), gd = gid.data;
+  for(let i=0;i<gd.length;i+=4){
     const n=(rnd()-.5)*amp;
-    d[i]=clamp(r*base+n); d[i+1]=clamp(g*base+n); d[i+2]=clamp(b*base+n); d[i+3]=255;
+    gd[i]=clamp(r*base+n); gd[i+1]=clamp(g*base+n); gd[i+2]=clamp(b*base+n); gd[i+3]=255;
   }
-  ctx.putImageData(id,0,0);
+  gx.putImageData(gid,0,0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(gcv, 0, 0, gs, gs, 0, 0, TILE, TILE);
 
-  // draw a dot, wrapped around the edges so the tile is seamless
+  /* draw a dot, wrapped around the edges so the tile stays seamless */
   function dot(x,y,rad,col,a){
     ctx.globalAlpha=a; ctx.fillStyle=col;
     for(const ox of [-TILE,0,TILE]) for(const oy of [-TILE,0,TILE]){
@@ -452,33 +475,79 @@ function proceduralTile(pattern, hex, seed){
   const R = (a,b2)=>a+rnd()*(b2-a);
 
   if(pattern==='fleck'){
-    for(let i=0;i<2600;i++){
-      const t=rnd(), x=rnd()*TILE, y=rnd()*TILE, rad=R(.6,1.7);
-      if(t<.48) dot(x,y,rad,'#141414',.85);
-      else if(t<.78) dot(x,y,rad,'#ffffff',.7);
-      else dot(x,y,rad,shade(hex,.72),.8);
+    // granite / sand flecks — sub-millimetre details, scaled up so they survive 4K screens
+    const N = 2600 * S * S;
+    for(let i=0;i<N;i++){
+      const t=rnd(), x=rnd()*TILE, y=rnd()*TILE, rad=R(.6,1.7)*S;
+      if(t<.40) dot(x,y,rad,'#141414',.78);
+      else if(t<.66) dot(x,y,rad,'#ffffff',.62);
+      else dot(x,y,rad,shade(hex,.72),.55);
     }
   } else if(pattern==='shag'){
-    for(let i=0;i<6000;i++) dot(rnd()*TILE,rnd()*TILE,R(1.5,4),shade(hex,rnd()<.5?1.28:.7),.22);
-    for(let i=0;i<2600;i++) dot(rnd()*TILE,rnd()*TILE,R(.8,2),shade(hex,.3),.5);
-    for(let i=0;i<1600;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.1),shade(hex,1.7),.55);
+    const N1=6000*S*S, N2=2600*S*S, N3=1600*S*S;
+    for(let i=0;i<N1;i++) dot(rnd()*TILE,rnd()*TILE,R(1.5,4)*S,shade(hex,rnd()<.5?1.28:.7),.22);
+    for(let i=0;i<N2;i++) dot(rnd()*TILE,rnd()*TILE,R(.8,2)*S,shade(hex,.3),.5);
+    for(let i=0;i<N3;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.1)*S,shade(hex,1.7),.55);
   } else if(pattern==='glitter'){
-    for(let i=0;i<3000;i++) dot(rnd()*TILE,rnd()*TILE,R(.7,1.3),'#000',.4);
-    for(let i=0;i<5200;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.3),shade(hex,R(1.7,2.5)),R(.5,.9));
-    for(let i=0;i<420;i++)  dot(rnd()*TILE,rnd()*TILE,R(.5,1),'#ffffff',.75);
+    const N1=3000*S*S, N2=5200*S*S, N3=420*S*S;
+    for(let i=0;i<N1;i++) dot(rnd()*TILE,rnd()*TILE,R(.7,1.3)*S,'#000',.4);
+    for(let i=0;i<N2;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.3)*S,shade(hex,R(1.7,2.5)),R(.5,.9));
+    for(let i=0;i<N3;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1)*S,'#ffffff',.75);
   } else { // concrete
-    for(let i=0;i<46;i++) dot(rnd()*TILE,rnd()*TILE,R(20,52),shade(hex,rnd()<.5?1.12:.88),.07);
-    for(let i=0;i<4200;i++) dot(rnd()*TILE,rnd()*TILE,R(.6,1.4),shade(hex,rnd()<.5?1.22:.8),.3);
-    for(let i=0;i<90;i++){ const x=rnd()*TILE,y=rnd()*TILE,rad=R(1,2.4);
-      dot(x,y,rad,shade(hex,.3),.7); dot(x+1,y+1,rad*.6,shade(hex,1.3),.35); }
+    const N1=46*S*S, N2=4200*S*S, N3=90*S*S;
+    for(let i=0;i<N1;i++) dot(rnd()*TILE,rnd()*TILE,R(20,52)*S,shade(hex,rnd()<.5?1.12:.88),.07);
+    for(let i=0;i<N2;i++) dot(rnd()*TILE,rnd()*TILE,R(.6,1.4)*S,shade(hex,rnd()<.5?1.22:.8),.3);
+    for(let i=0;i<N3;i++){ const x=rnd()*TILE,y=rnd()*TILE,rad=R(1,2.4)*S;
+      dot(x,y,rad,shade(hex,.3),.7); dot(x+1*S,y+1*S,rad*.6,shade(hex,1.3),.35); }
   }
   ctx.globalAlpha=1;
+
+  /* IMPORTANT: no visible seams. A 1px mirror-blend on the border removes the
+     faint luminance step that a texture edge would otherwise show when tiling. */
+  softenSeams(c);
   return c;
+}
+
+/* Mirror the outer 2% of a tile into itself so opposite edges match exactly.
+   (Cheap, keeps the pattern, and makes the repeat invisible on big surfaces.) */
+function softenSeams(canvas){
+  const ctx = canvas.getContext('2d');
+  const N = canvas.width, B = Math.max(2, Math.round(N * 0.02));
+  const strip = ctx.getImageData(0, 0, N, N);
+  const d = strip.data;
+  const at = (x,y)=>((y*N+x)*4);
+  for(let y=0;y<N;y++){
+    for(let i=0;i<B;i++){
+      const w = 1 - i/B;                    // 1 at the very edge → 0 at the inner border
+      const xl = i, xr = N-1-i;
+      // horizontal: average with the mirrored opposite edge
+      const al = at(xl,y), ar = at(xr,y);
+      for(let k=0;k<3;k++){
+        const avg = (d[al+k] + d[ar+k]) / 2;
+        d[al+k] = d[al+k]*(1-w) + avg*w;
+        d[ar+k] = d[ar+k]*(1-w) + avg*w;
+      }
+    }
+  }
+  for(let x=0;x<N;x++){
+    for(let i=0;i<B;i++){
+      const w = 1 - i/B;
+      const yt = i, yb = N-1-i;
+      const at2 = at(x,yt), ab = at(x,yb);
+      for(let k=0;k<3;k++){
+        const avg = (d[at2+k] + d[ab+k]) / 2;
+        d[at2+k] = d[at2+k]*(1-w) + avg*w;
+        d[ab+k] = d[ab+k]*(1-w) + avg*w;
+      }
+    }
+  }
+  ctx.putImageData(strip, 0, 0);
 }
 
 function imageTile(img, tintHex){
   const c=document.createElement('canvas'); c.width=c.height=TILE;
   const ctx=c.getContext('2d');
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const s=Math.min(img.naturalWidth,img.naturalHeight)||1;
   ctx.drawImage(img,(img.naturalWidth-s)/2,(img.naturalHeight-s)/2,s,s,0,0,TILE,TILE);
   if(tintHex){ // recolor image-based texture for non-default colors
@@ -491,16 +560,22 @@ function imageTile(img, tintHex){
 /* Detail height handled by the procedural patterns (0..1) — used to build the normal map */
 const BUMP = {fleck:.55, shag:1, glitter:.7, concrete:.85};
 function normalTile(src, pattern){
-  const c=document.createElement('canvas'); c.width=c.height=src.width;
+  /* normal map is built at 1/2 res (512²) — visually identical, but 4× faster than 1024² JS loops */
+  const N = Math.max(256, src.width >> 1);
+  const c=document.createElement('canvas'); c.width=c.height=N;
   const cx=c.getContext('2d');
-  const sd=src.getContext('2d').getImageData(0,0,src.width,src.height).data;
-  const out=cx.createImageData(src.width,src.height), d=out.data;
-  const N=src.width, k=(BUMP[pattern]||.6)*2.6;
+  const small=document.createElement('canvas'); small.width=small.height=N;
+  const sx=small.getContext('2d');
+  sx.imageSmoothingEnabled = true; sx.imageSmoothingQuality = 'high';
+  sx.drawImage(src,0,0,src.width,src.height,0,0,N,N);
+  const sd=sx.getImageData(0,0,N,N).data;
+  const out=cx.createImageData(N,N), d=out.data;
+  const k=(BUMP[pattern]||.6)*2.6;
   const lum=i=>(sd[i]*.299+sd[i+1]*.587+sd[i+2]*.114)/255;
   for(let y=0;y<N;y++) for(let x=0;x<N;x++){
     const i=(y*N+x)*4;
     const l=lum((y*N+((x-1+N)%N))*4), r=lum((y*N+((x+1)%N))*4);
-    const u=lum((((y-1+N)%N)*N+x)*4), dn=lum((((y+1)%N)*N+x)*4);
+    const u=lum((((y-1+N)%N)*N+x)*4), dn=lum((((y+1+N)%N)*N+x)*4);
     let nx=(l-r)*k, ny=(dn-u)*k, nz=1;
     const len=Math.hypot(nx,ny,nz)||1; nx/=len; ny/=len; nz/=len;
     d[i]  =(nx*.5+.5)*255;
@@ -517,21 +592,32 @@ function cacheTile(key, srcCanvas, pattern){
   const rec = {map:srcCanvas, normal:normalTile(srcCanvas, pattern)};
   const THREE = viewer.THREE;
   if(THREE){
-    const maxAniso = 8;
     const map = new THREE.CanvasTexture(rec.map);
     map.colorSpace = THREE.SRGBColorSpace;        // albedo
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.anisotropy = maxAniso;
+    map.anisotropy = maxAniso(THREE);
+    map.generateMipmaps = true;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.magFilter = THREE.LinearFilter;
 
     const nm = new THREE.CanvasTexture(rec.normal);
     nm.colorSpace = THREE.NoColorSpace;           // linear data
     nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
-    nm.anisotropy = maxAniso;
+    nm.anisotropy = maxAniso(THREE);
+    nm.generateMipmaps = true;
+    nm.minFilter = THREE.LinearMipmapLinearFilter;
 
     rec.t3 = {map, nm};
   }
   tileCache.set(key, rec);
   return rec;
+}
+
+/* 16× anisotropy: keeps the texture sharp at grazing angles (walls seen from the side) */
+function maxAniso(THREE){
+  const r = viewer.renderer;
+  if(r && r.capabilities && r.capabilities.getMaxAnisotropy) return Math.min(16, r.capabilities.getMaxAnisotropy());
+  return 8;
 }
 
 /* Returns the source canvases for one product colour (cached). null while an image loads. */
@@ -692,30 +778,41 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
   scene.add(up); scene.add(up.target);
   viewer.upLight = up;
 
-  /* camera sits OUTSIDE the open back of the room, in front of the open side */
+  /* ---- view-relative "window" light: follows the camera so whatever wall you turn to
+     is lit from the viewer's side (with a travelling soft highlight = depth). ---- */
+  const viewerLight = new THREE.DirectionalLight(0xfff6e8, 0.9);
+  scene.add(viewerLight);
+  viewer.viewerLight = viewerLight;
+
+  /* camera starts OUTSIDE the open back of the room, in front of the open side */
   const W = ROOM.w, D = ROOM.d, H = ROOM.h;
-  const camera = new THREE.PerspectiveCamera(46, (host.clientWidth||800)/(host.clientHeight||480), 0.05, 60);
-  camera.position.set(0.5, 1.75, D/2 + 3.9);          // z > d/2 → outside the open side, looking in
+  const HOME_POS    = new THREE.Vector3(0.5, 1.70, D/2 + 5.6);
+  const HOME_TARGET = new THREE.Vector3(0, H * 0.42, -D * 0.16);
+
+  const camera = new THREE.PerspectiveCamera(46, (host.clientWidth||800)/(host.clientHeight||480), 0.05, 80);
+  camera.position.copy(HOME_POS);
   viewer.camera = camera;
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.075;
   controls.enablePan = false;                        // never leave the room by panning
-  controls.rotateSpeed = 0.55;
-  controls.zoomSpeed = 0.8;
-  controls.minDistance = 2.8;
-  controls.maxDistance = D/2 + 4.3;                  // cannot fly far away
-  controls.minPolarAngle = Math.PI * 0.27;           // never look from straight above
-  controls.maxPolarAngle = Math.PI * 0.505;          // never go under the floor
-  controls.target.set(0, H * 0.41, -D * 0.18);       // aim slightly down, into the room
+  controls.rotateSpeed = 0.5;
+  controls.zoomSpeed = 0.85;
+  /* zoom: far enough to see the whole room from the front, close enough to inspect a texture */
+  controls.minDistance = 1.15;
+  controls.maxDistance = D/2 + 7.4;
+  controls.minPolarAngle = Math.PI * 0.16;           // allow a high, room-wide look
+  controls.maxPolarAngle = Math.PI * 0.515;          // never go under the floor
+  controls.target.copy(HOME_TARGET);
   viewer.controls = controls;
+  viewer.home = { pos:HOME_POS.clone(), target:HOME_TARGET.clone() };
 
   /* keep the camera between the walls and in front of the open side (z = +d/2) */
-  const BACK_LIMIT  = D/2 + 4.2;                     // a little outside the open side, never behind it
-  const FRONT_LIMIT = -(D/2) + 1.1;                  // stop before the opposite (Wall_Main) wall
-  const SIDE_LIMIT  = W/2 - 0.35;                    // stay between Wall_Left and Wall_Right
-  const MIN_Y = 0.55, MAX_Y = H + 0.75;              // slightly above the ceiling is fine, floor never
+  const BACK_LIMIT  = D/2 + 7.2;                     // can pull back well outside the open side
+  const FRONT_LIMIT = -(D/2) + 0.55;                 // can come close to Wall_Main to inspect it
+  const SIDE_LIMIT  = W/2 - 0.22;                    // can hug Wall_Left / Wall_Right
+  const MIN_Y = 0.35, MAX_Y = H + 0.95;
   controls.addEventListener('change', ()=>{
     const p = camera.position;
     p.z = Math.max(FRONT_LIMIT, Math.min(BACK_LIMIT, p.z));
@@ -723,6 +820,59 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
     p.y = Math.max(MIN_Y, Math.min(MAX_Y, p.y));
   });
   viewer.clamp = { BACK_LIMIT, FRONT_LIMIT, SIDE_LIMIT, MIN_Y, MAX_Y };
+
+  /* ---- view helpers: full-room button + arrow keys / wall presets ----
+     The tween is driven by the main render loop (no reliance on page rAF). */
+  let camTween = null;
+  const animateTo = (pos, tgt, ms = 650)=>{
+    camTween = { t0: performance.now(), ms, p0: camera.position.clone(), g0: controls.target.clone(),
+                 p1: pos.clone(), g1: tgt.clone() };
+  };
+  function stepTween(){
+    if(!camTween) return;
+    const k = Math.min(1, (performance.now() - camTween.t0) / camTween.ms);
+    const e = k<.5 ? 2*k*k : 1-Math.pow(-2*k+2,2)/2;      // ease-in-out
+    camera.position.lerpVectors(camTween.p0, camTween.p1, e);
+    controls.target.lerpVectors(camTween.g0, camTween.g1, e);
+    if(k >= 1) camTween = null;
+  }
+  viewer.stopTween = ()=>{ camTween = null; };
+  viewer.stepTween = stepTween;   // exposed so it can be driven without rAF
+  viewer.resetView = ()=> animateTo(viewer.home.pos, viewer.home.target);
+
+  /* wall presets — measured from the ACTUAL loaded model (it can be slightly smaller than 7×5) */
+  function wallExtents(){
+    if(viewer.wallBox) return viewer.wallBox;
+    const b = new THREE.Box3();
+    ['Wall_Main','Wall_Left','Wall_Right','Floor','Ceiling'].forEach(k=>
+      (viewer.meshes[k] || []).forEach(m=> b.expandByObject(m)));
+    if(b.isEmpty()) b.set(new THREE.Vector3(-W/2,0,-D/2), new THREE.Vector3(W/2,H,D/2));
+    const size = new THREE.Vector3(); b.getSize(size);
+    const ctr = new THREE.Vector3(); b.getCenter(ctr);
+    viewer.wallBox = {box:b, size, ctr};
+    return viewer.wallBox;
+  }
+  viewer.focusWall = side =>{                    // -1 left · +1 right · 0 main (far) wall
+    const {size, ctr} = wallExtents();
+    const eye = Math.min(1.55, Math.max(0.9, size.y * 0.52));
+    if(side === 0){
+      const z0 = ctr.z + size.z/2;               // open side edge
+      return animateTo(new THREE.Vector3(0, eye, z0 - size.z * 0.42),
+                       new THREE.Vector3(0, eye + 0.05, ctr.z - size.z/2));
+    }
+    /* stand inside the room, a bit back from the target side wall, and look straight at it */
+    const eyeX = side * (size.x/2 - Math.min(1.55, size.x * 0.30));
+    const tgtZ = ctr.z - size.z * 0.12;
+    animateTo(new THREE.Vector3(eyeX, eye, tgtZ + size.z * 0.32),
+              new THREE.Vector3(side * size.x/2, eye + 0.03, tgtZ));
+  };
+  renderer.domElement.addEventListener('pointerdown', ()=>{ camTween = null; }, {passive:true});
+  renderer.domElement.addEventListener('wheel', ()=>{ camTween = null; }, {passive:true});
+  renderer.domElement.addEventListener('keydown', e=>{
+    if(e.key === 'ArrowLeft')  { viewer.focusWall(-1); e.preventDefault(); }
+    if(e.key === 'ArrowRight') { viewer.focusWall(1);  e.preventDefault(); }
+    if(e.key === 'ArrowUp' || e.key === 'Home'){ viewer.resetView(); e.preventDefault(); }
+  });
 
   /* resize */
   const ro = new ResizeObserver(()=>{
@@ -733,12 +883,54 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
   ro.observe(host);
   viewer.resizeObserver = ro;
 
+  /* ---- lighting that adapts to the orbit angle (smooth, no popping) ---- */
+  const tmpDir = new THREE.Vector3(), tmpTgt = new THREE.Vector3();
+  const sunBase = dir.position.clone();
+  function adaptLights(dt){
+    const az = Math.atan2(camera.position.x - controls.target.x,
+                          camera.position.z - controls.target.z);   // orbit azimuth (0 = front)
+    const side = Math.sin(az);                     // -1 → looking from the left, +1 → from the right
+
+    /* the "window" light orbits with the viewer, above eye level, on the viewer's side */
+    tmpDir.set(Math.sin(az) * 2.6, 1.35, Math.cos(az) * 2.6).add(controls.target);
+    viewerLight.position.lerp(tmpDir, Math.min(1, dt * 4.0));
+    tmpTgt.copy(controls.target);
+    viewerLight.target.position.copy(tmpTgt);
+    viewerLight.target.updateMatrixWorld();
+
+    /* the key light drifts across the ceiling in the opposite direction, so turning
+       to the left wall lights that wall from its near edge (highlights travel with the view) */
+    const k = Math.min(1, dt * 3.0);
+    const sunX = sunBase.x - side * 2.6;
+    const sunZ = sunBase.z + (1 - Math.abs(side)) * 0.5;
+    dir.position.x += (sunX - dir.position.x) * k;
+    dir.position.z += (sunZ - dir.position.z) * k;
+    dir.intensity += ((1.35 + 0.45 * (1 - Math.abs(side))) - dir.intensity) * k;
+
+    /* aim the shadow light at the wall that is currently in front of the viewer */
+    const aimX = -side * W * 0.42;
+    dir.target.position.x += (aimX - dir.target.position.x) * k;
+    dir.target.position.z += ((-D/2) * (0.55 + 0.4*(1-Math.abs(side))) - dir.target.position.z) * k;
+    dir.target.updateMatrixWorld();
+
+    /* closer to a wall → soften the daylight rim so the texture reads cleanly */
+    const dist = camera.position.distanceTo(controls.target);
+    const closeK = THREE.MathUtils.clamp((dist - 1.2) / 3.0, 0, 1);
+    viewerLight.intensity += ((0.42 + 0.62 * closeK) - viewerLight.intensity) * Math.min(1, dt * 3.0);
+    day.intensity        += ((0.18 + 0.42 * closeK) - day.intensity)        * Math.min(1, dt * 3.0);
+    hemi.intensity       += ((0.74 + 0.22 * closeK) - hemi.intensity)       * Math.min(1, dt * 3.0);
+    /* narrow field of view when very close: stronger task-light feel */
+    viewerLight.color.setHSL(0.10, 0.22, 0.72 + 0.04 * closeK);
+  }
+
   /* render loop */
   const clock = new THREE.Clock();
   function tick(){
     viewer.raf = requestAnimationFrame(tick);
     const dt = Math.min(clock.getDelta(), 0.1);
+    stepTween();                        // preset camera flights
     viewer.controls.update();
+    adaptLights(dt);
     if(viewer.fading.length){
       viewer.fading = viewer.fading.filter(m=>{
         const mats = Array.isArray(m.material) ? m.material : [m.material];
@@ -851,6 +1043,7 @@ function finishLoad(gltf){
 
   viewer.ready = true;
   $('#roomLoad').classList.add('hide');
+  const views = $('#roomViews'); if(views) views.hidden = false;
   renderRoom(false);
   viewer.controls.update();
 }
@@ -861,7 +1054,13 @@ function finishLoad(gltf){
  * floor = {p, ci, color} | null   → Floor
  * Skirting follows the wall, Ceiling is a soft tint of the wall colour,
  * so ALL six meshes react to the colour / material pickers.
+ *
+ * UVs are rebuilt in WORLD METRES (planar projection onto the thin axis of each mesh),
+ * so every square metre of wall/floor receives the same amount of texture —
+ * no stretching, no matter how Blender unwrapped the model.
  */
+const TILE_METRES = { wall: 1.15, floor: 1.2, ceiling: 2.4, skirting: 1.15 };
+
 function applyRoomTexture(wall, floor){
   const THREE = viewer.THREE;
   if(!viewer.ready || !THREE) return;
@@ -875,43 +1074,68 @@ function applyRoomTexture(wall, floor){
     }
   };
 
-  /* one texture set per mesh (repeat differs per wall → they cannot share a Texture) */
-  const makeMaps = (sel, worldSize, key)=>{
+  const bboxOf = mesh =>{
+    mesh.geometry.computeBoundingBox?.();
+    const bb = new THREE.Box3().setFromObject(mesh);
+    const size = new THREE.Vector3(); bb.getSize(size);
+    return {bb, size};
+  };
+
+  /* Which axis is the surface "facing"?  smallest extent = normal axis (works for walls, floor, ceiling, skirting) */
+  const facing = size =>{
+    if(size.y <= size.x && size.y <= size.z) return 'y';
+    if(size.x <= size.y && size.x <= size.z) return 'x';
+    return 'z';
+  };
+
+  /* Rebuild UVs from world position → uv = metres / tileMetres  (uniform texel density) */
+  const rebuildUV = (mesh, metres)=>{
+    const g = mesh.geometry, pos = g.attributes.position;
+    if(!pos) return;
+    const {size} = bboxOf(mesh);
+    const axis = facing(size);
+    const uv = new Float32Array(pos.count * 2);
+    const v = new THREE.Vector3();
+    mesh.updateMatrixWorld(true);
+    for(let i=0;i<pos.count;i++){
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      let u, w;
+      if(axis === 'x'){ u = v.z; w = v.y; }
+      else if(axis === 'y'){ u = v.x; w = v.z; }
+      else { u = v.x; w = v.y; }
+      uv[i*2]   = u / metres;
+      uv[i*2+1] = w / metres;
+    }
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.attributes.uv.needsUpdate = true;
+  };
+
+  /* one texture set per mesh (each mesh gets its own UVs → they cannot share a Texture object) */
+  const makeMaps = sel=>{
     if(!sel) return null;
     const rec = sourceTile(sel.p, sel.ci);
     if(!rec) return 'pending';                       // image still downloading
     if(!rec.t3) return 'pending';
 
-    const maxAniso = Math.min(8, viewer.renderer.capabilities.getMaxAnisotropy());
+    const aniso = maxAniso(THREE);
     const map = rec.t3.map.clone();
     map.colorSpace = THREE.SRGBColorSpace;           // ← albedo lives in sRGB
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.anisotropy = maxAniso;
+    map.anisotropy = aniso;
+    map.repeat.set(1, 1);                            // scale lives in the UVs, not here
+    map.offset.set(0, 0);
     map.needsUpdate = true;
 
     const nm = rec.t3.nm.clone();
     nm.colorSpace = THREE.NoColorSpace;              // ← normal maps are linear
     nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
-    nm.anisotropy = maxAniso;
+    nm.anisotropy = aniso;
+    nm.repeat.set(1, 1);
+    nm.offset.set(0, 0);
     nm.needsUpdate = true;
-
-    /* realistic scale: ~2 tiles over the wall/floor length, ~1.5 over the height */
-    const horiz = Math.max(worldSize.x, worldSize.z);
-    const vert  = key === 'Floor' ? worldSize.z : worldSize.y;
-    const rX = Math.max(1, Math.round(horiz / 2.4 * 2) / 2);
-    const rY = Math.max(1, Math.round(vert  / 1.9 * 2) / 2);
-    map.repeat.set(rX, rY);
-    nm.repeat.set(rX, rY);
 
     const st = styleOf(sel.p.pattern);
     return {map, nm, ...st};
-  };
-
-  const worldSize = mesh =>{
-    const size = new THREE.Vector3();
-    new THREE.Box3().setFromObject(mesh).getSize(size);
-    if(size.x < 0.02) size.x = 0.02; if(size.z < 0.02) size.z = 0.02;
-    return size;
   };
 
   const paint = (mesh, sel, kind, key)=>{
@@ -920,7 +1144,7 @@ function applyRoomTexture(wall, floor){
       if(!mat || !mat.isMeshStandardMaterial) return;
       mat.userData = mat.userData || {};
 
-      const maps = sel ? makeMaps(sel, worldSize(mesh), key) : null;
+      const maps = sel ? makeMaps(sel) : null;
       if(maps === 'pending' && mat.map) return;       // keep the previous texture while loading
 
       if(maps && maps !== 'pending'){
@@ -933,7 +1157,9 @@ function applyRoomTexture(wall, floor){
         mat.color.set(0xffffff);                      // the texture carries the colour
         mat.roughness = maps.roughness;
         mat.metalness = maps.metalness;
-        mat.normalScale.set(0.9, 0.9);
+        mat.normalScale.set(0.75, 0.75);              // subtle relief, no fake bevel look
+
+        rebuildUV(mesh, TILE_METRES[kind] || 1.2);     // uniform, seam-free repeat
       } else {
         if(mat.userData.ownMap){ mat.userData.ownMap.dispose(); mat.userData.ownMap = null; }
         if(mat.userData.ownNm){  mat.userData.ownNm.dispose();  mat.userData.ownNm = null; }
@@ -955,12 +1181,17 @@ function applyRoomTexture(wall, floor){
     });
   };
 
+  /* the GLB shares one geometry across the walls → clone it before rewriting UVs */
   ROOM_KEYS.forEach(key=>{
     (viewer.meshes[key] || []).forEach(mesh=>{
-      if(key === 'Floor')        paint(mesh, floor, 'floor', key);
-      else if(key === 'Ceiling') paint(mesh, null,  'ceiling', key);
-      else if(key === 'Skirting')paint(mesh, null,  'skirting', key);
-      else                       paint(mesh, wall,  'wall', key);
+      if(mesh.userData.uvCloned !== true){
+        mesh.geometry = mesh.geometry.clone();
+        mesh.userData.uvCloned = true;
+      }
+      if(key === 'Floor')        paint(mesh, floor, 'floor', 'floor');
+      else if(key === 'Ceiling') paint(mesh, null,  'ceiling', 'ceiling');
+      else if(key === 'Skirting')paint(mesh, null,  'skirting', 'skirting');
+      else                       paint(mesh, wall,  'wall', 'wall');
     });
   });
 
@@ -1005,6 +1236,26 @@ function renderRoom(animate){
     }
   }
 }
+
+/* ---- view buttons (full room / left wall / right wall / main wall) ---- */
+(function(){
+  const box = $('#roomViews');
+  if(!box) return;
+  box.addEventListener('click', e=>{
+    const b = e.target.closest('button[data-view]');
+    if(!b || !viewer.ready) return;
+    const v = b.dataset.view;
+    if(v === 'home')       viewer.resetView();
+    else if(v === 'left')  viewer.focusWall(-1);
+    else if(v === 'right') viewer.focusWall(1);
+    else if(v === 'main')  viewer.focusWall(0);
+    box.querySelectorAll('button').forEach(x=>x.classList.toggle('on', x === b));
+    if(v === 'home') setTimeout(()=>{ /* keep 'home' active until the user drags */ }, 0);
+  });
+  /* the user is free to orbit after using a preset → drop the active pill */
+  const stage = $('#roomStage');
+  if(stage) stage.addEventListener('pointerdown', ()=> box.querySelectorAll('button').forEach(x=>x.classList.remove('on')));
+})();
 
 /* expose a tiny debug/selection API (used by the console & automated checks) */
 viewer.apply = (wall, floor) => applyRoomTexture(wall, floor);
