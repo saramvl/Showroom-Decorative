@@ -52,8 +52,20 @@
 
   /* Room frame */
   .room-frame{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:12px;box-shadow:0 20px 50px rgba(70,80,50,.10)}
-  .room-canvas-wrap{border-radius:16px;overflow:hidden;background:#eee;line-height:0}
-  #roomCanvas{width:100%;height:auto;display:block}
+  .room-canvas-wrap{position:relative;border-radius:16px;overflow:hidden;background:#EDEAE2;line-height:0;aspect-ratio:5/3}
+  #roomStage{position:absolute;inset:0;width:100%;height:100%}
+  #roomStage canvas{width:100%;height:100%;display:block;touch-action:none;outline:none}
+  .room-canvas-wrap.flash{animation:roomFlash .38s ease-out}
+  @keyframes roomFlash{0%{opacity:.62}100%{opacity:1}}
+  .room-hint{position:absolute;top:8px;right:8px;z-index:3;background:rgba(251,249,244,.82);backdrop-filter:blur(6px);border:1px solid var(--line);color:var(--muted);font-size:10.5px;padding:4px 10px;border-radius:999px;line-height:1.7;pointer-events:none;font-family:'Vazirmatn',sans-serif}
+  .room-load{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:linear-gradient(180deg,#F6F3EC,#EDEAE2);color:var(--muted);font-size:12.5px;line-height:1.8;transition:opacity .45s ease}
+  .room-load.hide{opacity:0;pointer-events:none}
+  .room-load b{color:var(--olive);font-weight:700;font-size:13.5px}
+  .room-load small{font-size:11px;opacity:.75}
+  .room-load .spin{width:26px;height:26px;border:2.5px solid var(--olive-soft);border-top-color:var(--olive);border-radius:50%;animation:spin .9s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .room-note{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);z-index:3;background:rgba(47,54,41,.84);color:#fff;font-size:11px;padding:5px 12px;border-radius:999px;line-height:1.7;max-width:94%;text-align:center;font-family:'Vazirmatn',sans-serif}
+  .room-note[hidden]{display:none}
   .summary{display:flex;flex-wrap:wrap;gap:8px;padding:4px 4px 12px}
   .chip{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:7px 12px;font-size:13px;flex:1;min-width:220px}
   .chip small{color:var(--muted);font-size:11px;display:block}
@@ -172,8 +184,15 @@
         <div class="room-col">
           <div class="room-frame">
             <div class="summary" id="summary"></div>
-            <div class="room-canvas-wrap">
-              <canvas id="roomCanvas" width="1200" height="720" aria-label="نمای اتاق"></canvas>
+            <div class="room-canvas-wrap" id="roomWrap">
+              <div id="roomStage" aria-label="نمای سه‌بعدی اتاق"></div>
+              <div class="room-hint">بکشید تا بچرخد · اسکرول = زوم</div>
+              <div class="room-load" id="roomLoad">
+                <span class="spin"></span>
+                <b>در حال ساخت اتاق سه‌بعدی…</b>
+                <small id="roomLoadMsg">Untitled.glb</small>
+              </div>
+              <div class="room-note" id="roomNote" hidden></div>
             </div>
           </div>
         </div>
@@ -395,13 +414,15 @@ function shade(hex,f){ const [r,g,b]=hexRgb(hex); return `rgb(${clamp(r*f)|0},${
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),2200); }
 
 /* =====================================================================
-   4) TEXTURE ENGINE
-   - If a product/color has an image → use it (center-cropped to a 256px tile).
-   - Otherwise → generate a procedural, seamless sample texture from the hex color.
+   4) TEXTURE ENGINE  (procedural PBR maps, shared by GLB + admin thumbnails)
+   - colour image (map)  → sRGBColorSpace
+   - normal map          → LinearSRGBColorSpace (tangent-space, RepeatWrapping)
+   - Every product/colour gets:  map + normalMap  (+ roughness/metalness values)
    ===================================================================== */
 const TILE = 256;
-const tileCache = new Map();
-const imgCache = new Map(); // url -> {img, ok, done}
+const tileCache = new Map();   // "url|hex|pattern" -> {map, normal}   (source canvases)
+const imgCache  = new Map();   // url -> {img, ok, done}
+const canvasURLs = new WeakMap(); // canvas -> dataURL (fast lookup for thumbnails)
 
 function proceduralTile(pattern, hex, seed){
   const c = document.createElement('canvas'); c.width = c.height = TILE;
@@ -467,11 +488,58 @@ function imageTile(img, tintHex){
   return c;
 }
 
-function getTile(p, ci){
+/* Detail height handled by the procedural patterns (0..1) — used to build the normal map */
+const BUMP = {fleck:.55, shag:1, glitter:.7, concrete:.85};
+function normalTile(src, pattern){
+  const c=document.createElement('canvas'); c.width=c.height=src.width;
+  const cx=c.getContext('2d');
+  const sd=src.getContext('2d').getImageData(0,0,src.width,src.height).data;
+  const out=cx.createImageData(src.width,src.height), d=out.data;
+  const N=src.width, k=(BUMP[pattern]||.6)*2.6;
+  const lum=i=>(sd[i]*.299+sd[i+1]*.587+sd[i+2]*.114)/255;
+  for(let y=0;y<N;y++) for(let x=0;x<N;x++){
+    const i=(y*N+x)*4;
+    const l=lum((y*N+((x-1+N)%N))*4), r=lum((y*N+((x+1)%N))*4);
+    const u=lum((((y-1+N)%N)*N+x)*4), dn=lum((((y+1)%N)*N+x)*4);
+    let nx=(l-r)*k, ny=(dn-u)*k, nz=1;
+    const len=Math.hypot(nx,ny,nz)||1; nx/=len; ny/=len; nz/=len;
+    d[i]  =(nx*.5+.5)*255;
+    d[i+1]=(ny*.5+.5)*255;
+    d[i+2]=(nz*.5+.5)*255;
+    d[i+3]=255;
+  }
+  cx.putImageData(out,0,0);
+  return c;
+}
+
+/* Build the THREE texture pair (albedo + normal) once per source canvas */
+function cacheTile(key, srcCanvas, pattern){
+  const rec = {map:srcCanvas, normal:normalTile(srcCanvas, pattern)};
+  const THREE = viewer.THREE;
+  if(THREE){
+    const maxAniso = 8;
+    const map = new THREE.CanvasTexture(rec.map);
+    map.colorSpace = THREE.SRGBColorSpace;        // albedo
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.anisotropy = maxAniso;
+
+    const nm = new THREE.CanvasTexture(rec.normal);
+    nm.colorSpace = THREE.NoColorSpace;           // linear data
+    nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
+    nm.anisotropy = maxAniso;
+
+    rec.t3 = {map, nm};
+  }
+  tileCache.set(key, rec);
+  return rec;
+}
+
+/* Returns the source canvases for one product colour (cached). null while an image loads. */
+function sourceTile(p, ci){
   const col = p.colors[ci] || p.colors[0] || {hex:'#cccccc',name:''};
   const url = col.image || p.image || '';
   const ownImage = !!col.image;
-  const key = [p.id,ci,col.hex,p.pattern,hashStr(url)].join('|');
+  const key = [p.id,ci,col.hex,p.pattern,url].join('|');
   if(tileCache.has(key)) return tileCache.get(key);
 
   if(url){
@@ -479,171 +547,485 @@ function getTile(p, ci){
     if(!e){
       e = {img:new Image(), ok:false, done:false};
       imgCache.set(url,e);
-      e.img.onload = ()=>{ e.ok=true; e.done=true; tileCache.delete(key+'|tmp'); renderAll(); };
+      e.img.crossOrigin = 'anonymous';
+      e.img.onload = ()=>{ e.ok=true; e.done=true; tileCache.delete(key); renderAll(); };
       e.img.onerror = ()=>{ e.done=true; renderAll(); };
       e.img.src = url;
     }
     if(e.done && e.ok){
-      const t = imageTile(e.img, (!ownImage && ci>0) ? col.hex : null);
-      tileCache.set(key,t); return t;
+      return cacheTile(key, imageTile(e.img, (!ownImage && ci>0) ? col.hex : null), p.pattern);
     }
-    if(!e.done){ // still loading → temporary procedural tile
-      const tk=key+'|tmp';
-      if(!tileCache.has(tk)) tileCache.set(tk, proceduralTile(p.pattern,col.hex,p.id+col.hex));
-      return tileCache.get(tk);
-    }
+    if(!e.done){ tileCache.set(key, null); return null; }   // still loading
   }
-  const t = proceduralTile(p.pattern, col.hex, p.id+'|'+col.hex);
-  tileCache.set(key,t); return t;
+  return cacheTile(key, proceduralTile(p.pattern, col.hex, p.id+'|'+col.hex), p.pattern);
 }
-function tileURL(t){ return t._url || (t._url = t.toDataURL('image/jpeg',.8)); }
-
-// Prepared strips used by the perspective renderer
-function surf(t){
-  if(t._s) return t._s;
-  const tall=document.createElement('canvas'); tall.width=TILE*2; tall.height=TILE*3;
-  const tc=tall.getContext('2d');
-  for(let x=0;x<2;x++) for(let y=0;y<3;y++) tc.drawImage(t,x*TILE,y*TILE);
-  const wide=document.createElement('canvas'); wide.width=TILE*NT; wide.height=TILE*2;
-  const wc=wide.getContext('2d');
-  for(let x=0;x<NT;x++) for(let y=0;y<2;y++) wc.drawImage(t,x*TILE,y*TILE);
-  return (t._s={tall,wide});
-}
+function tileURL(t){ return canvasURLs.get(t) || (canvasURLs.set(t, t.toDataURL('image/jpeg',.8)), canvasURLs.get(t)); }
 
 /* =====================================================================
-   5) ROOM RENDERER – one-point perspective on <canvas>
-   Layers: ceiling / back wall / left wall / right wall / floor (+ baseboards)
-   Walls & floor are separate layers so each can be textured independently;
-   shading overlays keep natural light & shadow on any texture.
+   5) 3D ROOM  –  ./Untitled.glb  (GLTFLoader) + Three.js + OrbitControls
+   ---------------------------------------------------------------------
+   The model is authored in Blender/glTF (Y-up, metres):
+     room 7m (x: -3.5..3.5) × 5m (z: -2.5..2.5) × 2.8m (y: 0..2.8),
+     the BACK of the room (behind the camera) is open.
+   Meshes: Wall_Main (روبرو) · Wall_Left · Wall_Right · Floor · Ceiling · Skirting
+   If the exported units/origin differ, the model is auto-normalised to that
+   box (see normaliseModel) so colours, camera and lights still line up.
    ===================================================================== */
-const canvas = $('#roomCanvas'), ctx = canvas.getContext('2d');
-/* Geometry (one-point perspective, modelled on the reference photos):
-   - the frame is a crop of a bigger room, so the side walls run off the edges
-   - m = scale relative to the back wall (m=1 → back wall, m>1 → closer to camera)
-   - world units = back-wall pixels (the back wall is WB px wide and HB px high) */
-const W=1200, H=720;
-const VX=W/2, VY=H*.40;                           // vanishing point
-const BX0=150, BX1=W-150, BY0=100, BY1=480;       // back wall rectangle
-const WB=BX1-BX0, HB=BY1-BY0;
-const NT=6;                                       // texture tiles across the back wall
-const TW=WB/NT;                                   // world size of one texture tile
-const DCAM=WB*1.1;                                // camera distance from back wall
-const MX=VX/(VX-BX0);                             // m at the left/right frame edge
-const MY=(H-VY)/(BY1-VY);                         // m at the bottom frame edge
-const WALL_PLAIN='#f3f2ee', FLOOR_PLAIN='#eae7e0', CEIL='#f8f7f3', TRIM='#f9f8f5';
+const THREE_URL = './three.module.min.js';               // local copy → works offline / in Iran
+const ROOM = { w:7, d:5, h:2.8 };                    // metres
+const ROOM_KEYS = ['Wall_Main','Wall_Left','Wall_Right','Floor','Ceiling','Skirting'];
+const PBD = { type:'Reinhard', exposure:1.05 };      // toneMapping
+const GLB_URL = './Untitled.glb';                    // ← exact case matters
 
-function poly(pts){ ctx.beginPath(); pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.closePath(); }
-function shadeRegion(pts, grad){ ctx.save(); poly(pts); ctx.clip(); ctx.fillStyle=grad; ctx.fillRect(0,0,W,H); ctx.restore(); }
-function lin(x0,y0,x1,y1,stops){ const g=ctx.createLinearGradient(x0,y0,x1,y1); stops.forEach(s=>g.addColorStop(s[0],s[1])); return g; }
-// screen y of a point on a side wall: wy = world distance below the ceiling, m = depth scale
-function wallY(wy,m){ return VY+((BY0+wy)-VY)*m; }
-// side-wall trim band (crown molding / baseboard) between world heights a..b, as polygon for both walls
-function trimPoly(side,a,b){
-  const xe = side<0 ? 0 : W, xb = side<0 ? BX0 : BX1;
-  return [[xe,wallY(a,MX)],[xb,wallY(a,1)],[xb,wallY(b,1)],[xe,wallY(b,MX)]];
-}
+const viewer = window.__showroom = {
+  ready:false, meshes:{}, pivot:null, glbBox:null,   // key -> Mesh
+  renderer:null, scene:null, camera:null, controls:null, env:null,
+  THREE:null, raf:0, fading:[]
+};
 
-function sideCol(img,x,m){
-  const top=wallY(0,m), bot=wallY(HB,m);
-  const a=(DCAM/TW)*(1-1/m), da=(DCAM/TW)/(m*m)/(VX-BX0);   // depth along the wall, in tiles
-  const sx=(a%1)*TILE, sw=Math.max(1,da*TILE);
-  ctx.drawImage(img,sx,0,sw,TILE*(HB/TW),x,top,1,bot-top+.6);
-}
-
-function drawRoom(wallTile, floorTile){
-  ctx.clearRect(0,0,W,H);
-  const yT=wallY(0,MX), yB=wallY(HB,MX);      // wall top/bottom at the frame edge
-  const P = {
-    L:[[0,yT],[BX0,BY0],[BX0,BY1],[0,yB]],
-    R:[[W,yT],[BX1,BY0],[BX1,BY1],[W,yB]],
-    B:[[BX0,BY0],[BX1,BY0],[BX1,BY1],[BX0,BY1]],
-    C:[[0,0],[W,0],[W,yT],[BX1,BY0],[BX0,BY0],[0,yT]],
-    F:[[0,H],[W,H],[W,yB],[BX1,BY1],[BX0,BY1],[0,yB]]
+/* GLTFLoader + OrbitControls are ES modules → load them dynamically, with CDN fallback */
+async function loadThree(){
+  /* Everything is served from this repo (no CDN): three.js + GLTFLoader + OrbitControls.
+     The jsm files import './three.module.min.js', so the whole set works offline. */
+  const urls = {
+    three: [THREE_URL],
+    gltf:  ['./GLTFLoader.js'],
+    orbit: ['./OrbitControls.js'],
+    env:   ['./RoomEnvironment.js']
   };
+  const load = async list => {
+    let lastErr;
+    for(const u of list){ try{ return await import(u); }catch(e){ lastErr=e; console.warn('[showroom] import failed:', u, e); } }
+    throw lastErr;
+  };
+  const [T, G, O, E] = await Promise.all([load(urls.three), load(urls.gltf), load(urls.orbit), load(urls.env)]);
+  return { THREE:T, GLTFLoader:G.GLTFLoader, OrbitControls:O.OrbitControls, RoomEnvironment:E.RoomEnvironment };
+}
+/* Fallback cube-map style env (used only if RoomEnvironment module is unavailable) */
+function simpleEnv(THREE, renderer){
+  const scene = new THREE.Scene();
+  const geo = new THREE.BoxGeometry(10,10,10);
+  const mat = new THREE.MeshBasicMaterial({ color:0xffffff, side:THREE.BackSide });
+  scene.add(new THREE.Mesh(geo, mat));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  return pmrem.fromScene(scene, 0.04).texture;
+}
 
-  /* ---- ceiling (plain white, with a soft recessed light panel like the reference) ---- */
-  ctx.fillStyle=CEIL; poly(P.C); ctx.fill();
-  shadeRegion(P.C, lin(0,0,0,BY0+10,[[0,'rgba(30,26,18,.03)'],[1,'rgba(30,26,18,.11)']]));
-  const cp=(m0,m1,k)=>{ const hw=WB*.30*k; return [[VX-hw*m0,wallY(0,m0)],[VX+hw*m0,wallY(0,m0)],[VX+hw*m1,wallY(0,m1)],[VX-hw*m1,wallY(0,m1)]]; };
-  ctx.fillStyle='rgba(25,22,14,.07)'; poly(cp(1.035,1.34,1.07)); ctx.fill();   // recess edge
-  ctx.save(); ctx.shadowColor='rgba(255,255,255,.95)'; ctx.shadowBlur=34;
-  ctx.fillStyle='#fff'; poly(cp(1.06,1.31,1)); ctx.fill(); ctx.restore();
+function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
+  const host = $('#roomStage');
+  viewer.THREE = THREE;
+  /* tiles may have been generated by the sidebar before Three.js arrived → build their GPU textures */
+  tileCache.forEach((rec, key)=>{
+    if(rec && !rec.t3){
+      const map = new THREE.CanvasTexture(rec.map);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      const nm = new THREE.CanvasTexture(rec.normal);
+      nm.colorSpace = THREE.NoColorSpace;
+      nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
+      rec.t3 = { map, nm };
+    }
+  });
 
-  /* ---- back wall ---- */
-  if(wallTile){
-    ctx.save(); poly(P.B); ctx.clip();
-    const k=TW/TILE;
-    ctx.translate(BX0,BY0); ctx.scale(k,k);
-    ctx.fillStyle=ctx.createPattern(wallTile,'repeat');
-    ctx.fillRect(0,0,WB/k+2,HB/k+2);
-    ctx.restore();
-  } else { ctx.fillStyle=WALL_PLAIN; poly(P.B); ctx.fill(); }
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false, powerPreference:'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(host.clientWidth || 800, host.clientHeight || 480, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ReinhardToneMapping;   // PBR values from Blender look right with this
+  renderer.toneMappingExposure = PBD.exposure;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  host.appendChild(renderer.domElement);
+  viewer.renderer = renderer;
 
-  /* ---- side walls ---- */
-  if(wallTile){
-    const S=surf(wallTile).tall;
-    for(let x=0;x<BX0;x++) sideCol(S,x,(VX-(x+.5))/(VX-BX0));
-    for(let x=BX1;x<W;x++) sideCol(S,x,((x+.5)-VX)/(VX-BX0));
-  } else {
-    ctx.fillStyle=WALL_PLAIN; poly(P.L); ctx.fill(); poly(P.R); ctx.fill();
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xEDEAE2);
+  viewer.scene = scene;
+
+  /* soft image-based lighting so the walls are not flat */
+  try{
+    if(RoomEnvironment){
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.34;
+    } else if(THREE.RoomEnvironment){ /* already on THREE */ }
+    else scene.environment = simpleEnv(THREE, renderer);
+  }catch(e){ console.warn('[showroom] env map failed', e); scene.environment = simpleEnv(THREE, renderer); }
+
+  /* ---- soft interior light: Ambient + Hemisphere + Directional ----
+     Three.js lights emit straight through geometry (they are not blocked by walls),
+     so the "window" light is placed INSIDE the room to keep the ceiling from going black.
+     Both side/mid "window" and the ceiling get graded, non-flat lighting. */
+  scene.add(new THREE.AmbientLight(0xfffaf2, 1.0));                 // overall fill, warm white
+
+  const hemi = new THREE.HemisphereLight(0xfff4e4, 0x9a9483, 0.95);  // ceiling→floor gradient
+  hemi.position.set(0, ROOM.h + 0.5, 0);
+  scene.add(hemi);
+
+  /* key light: sits inside the room just under the ceiling near the open side and aims at
+     the far corner → the three walls get three different shades and clear 3D depth */
+  const dir = new THREE.DirectionalLight(0xfff0da, 1.55);
+  dir.position.set(1.6, ROOM.h - 0.12, ROOM.d/2 - 0.5);
+  dir.target.position.set(-1.2, 0.55, -ROOM.d/2);
+  dir.castShadow = true;
+  dir.shadow.mapSize.set(2048, 2048);
+  dir.shadow.camera.near = 0.4;  dir.shadow.camera.far = 12;
+  const S = Math.max(ROOM.w, ROOM.d) * 0.95;
+  dir.shadow.camera.left = -S;   dir.shadow.camera.right = S;
+  dir.shadow.camera.top = S;     dir.shadow.camera.bottom = -S;
+  dir.shadow.bias = -0.0004;     dir.shadow.normalBias = 0.035;
+  dir.shadow.radius = 3.5;
+  scene.add(dir); scene.add(dir.target);
+  viewer.sun = dir;
+
+  /* cool daylight coming through the open side (outside the room, so it rims the edges) */
+  const day = new THREE.DirectionalLight(0xdce8ff, 0.55);
+  day.position.set(-2.2, 1.9, ROOM.d/2 + 2.6);
+  day.target.position.set(0.6, 1.1, -ROOM.d/2);
+  scene.add(day); scene.add(day.target);
+  viewer.dayLight = day;
+
+  /* ceiling bounce — keeps the Ceiling light instead of black */
+  const up = new THREE.DirectionalLight(0xfff8ee, 0.35);
+  up.position.set(0, -1, 0);
+  up.target.position.set(0, ROOM.h, 0);
+  scene.add(up); scene.add(up.target);
+  viewer.upLight = up;
+
+  /* camera sits OUTSIDE the open back of the room, in front of the open side */
+  const W = ROOM.w, D = ROOM.d, H = ROOM.h;
+  const camera = new THREE.PerspectiveCamera(46, (host.clientWidth||800)/(host.clientHeight||480), 0.05, 60);
+  camera.position.set(0.5, 1.75, D/2 + 3.9);          // z > d/2 → outside the open side, looking in
+  viewer.camera = camera;
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.075;
+  controls.enablePan = false;                        // never leave the room by panning
+  controls.rotateSpeed = 0.55;
+  controls.zoomSpeed = 0.8;
+  controls.minDistance = 2.8;
+  controls.maxDistance = D/2 + 4.3;                  // cannot fly far away
+  controls.minPolarAngle = Math.PI * 0.27;           // never look from straight above
+  controls.maxPolarAngle = Math.PI * 0.505;          // never go under the floor
+  controls.target.set(0, H * 0.41, -D * 0.18);       // aim slightly down, into the room
+  viewer.controls = controls;
+
+  /* keep the camera between the walls and in front of the open side (z = +d/2) */
+  const BACK_LIMIT  = D/2 + 4.2;                     // a little outside the open side, never behind it
+  const FRONT_LIMIT = -(D/2) + 1.1;                  // stop before the opposite (Wall_Main) wall
+  const SIDE_LIMIT  = W/2 - 0.35;                    // stay between Wall_Left and Wall_Right
+  const MIN_Y = 0.55, MAX_Y = H + 0.75;              // slightly above the ceiling is fine, floor never
+  controls.addEventListener('change', ()=>{
+    const p = camera.position;
+    p.z = Math.max(FRONT_LIMIT, Math.min(BACK_LIMIT, p.z));
+    p.x = Math.max(-SIDE_LIMIT, Math.min(SIDE_LIMIT, p.x));
+    p.y = Math.max(MIN_Y, Math.min(MAX_Y, p.y));
+  });
+  viewer.clamp = { BACK_LIMIT, FRONT_LIMIT, SIDE_LIMIT, MIN_Y, MAX_Y };
+
+  /* resize */
+  const ro = new ResizeObserver(()=>{
+    const w = host.clientWidth || 800, h = host.clientHeight || 480;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  });
+  ro.observe(host);
+  viewer.resizeObserver = ro;
+
+  /* render loop */
+  const clock = new THREE.Clock();
+  function tick(){
+    viewer.raf = requestAnimationFrame(tick);
+    const dt = Math.min(clock.getDelta(), 0.1);
+    viewer.controls.update();
+    if(viewer.fading.length){
+      viewer.fading = viewer.fading.filter(m=>{
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        m.userData.fade = Math.min(1, (m.userData.fade || 0) + dt * 4.5);
+        const op = 0.5 + 0.5 * m.userData.fade;
+        mats.forEach(mt=>{ if(mt){ mt.opacity = op; mt.transparent = m.userData.fade < 1; mt.depthWrite = true; } });
+        return m.userData.fade < 1;
+      });
+    }
+    renderer.render(scene, camera);
+  }
+  tick();
+
+  const loading = new GLTFLoader();
+  return new Promise((resolve, reject)=>{
+    loading.load(GLB_URL,
+      gltf => { try{ finishLoad(gltf); resolve(); }catch(e){ reject(e); } },
+      ev => {
+        if(ev && ev.total) $('#roomLoadMsg').textContent = 'Untitled.glb — ' + Math.round(ev.loaded/ev.total*100) + '%';
+      },
+      err => reject(err)
+    );
+  });
+}
+
+/* Normalise the GLB to the known 7×5×2.8 box (handles Blender units / origin offsets) */
+function normaliseModel(root, THREE){
+  const box = new THREE.Box3().setFromObject(root);
+  const size = new THREE.Vector3(); box.getSize(size);
+  const center = new THREE.Vector3(); box.getCenter(center);
+  viewer.glbBox = { size:size.clone(), center:center.clone(), box:box.clone(), scaled:false };
+
+  /* The glTF may include wall thickness / trim (e.g. 7.3 × 3.1 × 5.15) and sit slightly off-origin.
+     We normalise it onto the NOMINAL interior so camera, lights and limits are deterministic:
+     x·z → the room centre, floor → y = 0, and uniform scale so the interior is exactly 7 × 5 m. */
+  const s = ROOM.h / (size.y || ROOM.h);        // one uniform scale, driven by the wall height (2.8 m)
+  root.scale.multiplyScalar(s);
+  root.updateMatrixWorld(true);
+
+  let box2 = new THREE.Box3().setFromObject(root);
+  const c2 = new THREE.Vector3(); box2.getCenter(c2);
+  root.position.x -= c2.x;
+  root.position.z -= c2.z;
+  root.position.y -= box2.min.y;
+  root.updateMatrixWorld(true);
+
+  const final = new THREE.Box3().setFromObject(root);
+  const fs = new THREE.Vector3(); final.getSize(fs);
+  viewer.glbBox = Object.assign(viewer.glbBox || {}, {
+    scaled:true, scale:s, finalSize:fs, finalBox:final, offset:{x:-c2.x, y:-box2.min.y, z:-c2.z}
+  });
+  viewer.metrics = { w:fs.x, h:fs.y, d:fs.z };
+  console.info('[showroom] Untitled.glb normalised to the room: ' + fs.x.toFixed(2) + ' × ' + fs.y.toFixed(2) + ' × ' + fs.z.toFixed(2) + ' m');
+}
+
+function finishLoad(gltf){
+  const THREE = viewer.THREE;
+  const root = gltf.scene;
+
+  /* render like the Blender export expected */
+  root.traverse(o=>{
+    if(!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    mats.forEach(m=>{
+      if(!m) return;
+      /* keep the Blender material values (colours, texture, metalness…) — only fix the colour space */
+      if(m.map && m.map.isTexture){ m.map.colorSpace = THREE.SRGBColorSpace; m.map.needsUpdate = true; }
+      if(m.normalMap){ m.normalMap.colorSpace = THREE.NoColorSpace; }
+      m.envMapIntensity = 0.6;
+      m.side = THREE.FrontSide;
+      m.userData = m.userData || {};
+      m.userData.baseColor = m.color ? m.color.clone() : new THREE.Color(0xffffff);
+    });
+  });
+
+  normaliseModel(root, THREE);
+
+  /* place the model so the room centre is the origin and the floor is y = 0 */
+  const pivot = new THREE.Group();
+  pivot.add(root);
+  viewer.scene.add(pivot);
+  viewer.pivot = pivot;
+
+  /* map the meshes the UI drives */
+  const found = {}, all = [];
+  root.traverse(o=>{
+    if(!o.isMesh) return;
+    all.push(o.name);
+    const n = (o.name||'').trim();
+    if(ROOM_KEYS.includes(n)) (found[n] = found[n] || []).push(o);
+  });
+  viewer.meshes = found;
+  viewer.allNames = all;
+
+  const missing = ROOM_KEYS.filter(k=>!found[k]);
+  if(missing.length){
+    console.warn('[showroom] meshes not found in Untitled.glb:', missing, 'available:', all);
+    const note = $('#roomNote');
+    note.hidden = false;
+    note.textContent = 'هشدار: مش‌های ' + missing.join('، ') + ' در فایل پیدا نشد (نام‌ها: ' + all.join('، ') + ')';
+    console.info('[showroom] mesh names found in GLB →', all);
   }
 
-  /* ---- floor (scanline perspective mapping) ---- */
-  if(floorTile){
-    const S=surf(floorTile).wide;
-    for(let y=BY1;y<H;y++){
-      const m=(y+.5-VY)/(BY1-VY), hw=(WB/2)*m;
-      const a=(DCAM/TW)*(1-1/m), da=(DCAM/TW)/(m*m)/(BY1-VY);
-      ctx.drawImage(S,0,(a%1)*TILE,TILE*NT,Math.max(1,da*TILE),VX-hw,y,hw*2,1.6);
-    }
-  } else { ctx.fillStyle=FLOOR_PLAIN; poly(P.F); ctx.fill(); }
+  /* default look: clean painted room. The UI selection is applied by renderRoom()
+     on the next frame (ensureSelection picks the first product of each category). */
+  applyRoomTexture(null, null);
 
-  /* ---- trims: crown molding + baseboard (always plain white, like the references) ---- */
-  const band=(a,b,fill)=>{
-    ctx.fillStyle=fill;
-    ctx.fillRect(BX0,BY0+a,WB,b-a);
-    poly(trimPoly(-1,a,b)); ctx.fill();
-    poly(trimPoly(1,a,b));  ctx.fill();
-  };
-  band(0,17,TRIM);            // crown face
-  band(17,20,'#e6e4de');      // crown underside
-  band(20,22,'#efede8');
-  band(HB-32,HB-2,TRIM);      // baseboard face
-  band(HB-32,HB-29,'#eceae4');// baseboard top bevel
-  band(HB-2,HB,'#d9d6cf');    // contact shadow
-  // fine joint lines
-  ctx.strokeStyle='rgba(60,55,40,.14)'; ctx.lineWidth=1;
-  ctx.beginPath();
-  [17,HB-32].forEach(wy=>{
-    ctx.moveTo(0,wallY(wy,MX)); ctx.lineTo(BX0,wallY(wy,1)); ctx.lineTo(BX1,wallY(wy,1)); ctx.lineTo(W,wallY(wy,MX));
-  });
-  ctx.stroke();
-  // inner vertical corners
-  ctx.strokeStyle='rgba(60,55,40,.10)';
-  ctx.beginPath(); ctx.moveTo(BX0,BY0+22); ctx.lineTo(BX0,BY1-32); ctx.moveTo(BX1,BY0+22); ctx.lineTo(BX1,BY1-32); ctx.stroke();
-
-  /* ---- natural light & shadow overlays (keep realism on any texture) ---- */
-  shadeRegion(P.L, lin(0,0,BX0,0,[[0,'rgba(25,22,14,.10)'],[1,'rgba(25,22,14,.22)']]));
-  shadeRegion(P.R, lin(BX1,0,W,0,[[0,'rgba(25,22,14,.18)'],[1,'rgba(25,22,14,.08)']]));
-  const rg=ctx.createRadialGradient(VX,VY-20,40,VX,VY-20,600);
-  rg.addColorStop(0,'rgba(255,255,255,.07)'); rg.addColorStop(1,'rgba(25,22,14,.15)');
-  shadeRegion(P.B, rg);
-  shadeRegion(P.B, lin(0,BY0,0,BY0+230,[[0,'rgba(255,255,255,.22)'],[1,'rgba(255,255,255,0)']]));   // light spill from ceiling
-  shadeRegion(P.B, lin(0,BY0+22,0,BY0+62,[[0,'rgba(25,22,14,.10)'],[1,'rgba(25,22,14,0)']]));        // crown shadow
-  shadeRegion(P.B, lin(BX0,0,BX0+70,0,[[0,'rgba(25,22,14,.14)'],[1,'rgba(25,22,14,0)']]));          // corner occlusion
-  shadeRegion(P.B, lin(BX1,0,BX1-70,0,[[0,'rgba(25,22,14,.14)'],[1,'rgba(25,22,14,0)']]));
-  shadeRegion(P.L, lin(BX0,0,BX0-50,0,[[0,'rgba(25,22,14,.14)'],[1,'rgba(25,22,14,0)']]));
-  shadeRegion(P.R, lin(BX1,0,BX1+50,0,[[0,'rgba(25,22,14,.14)'],[1,'rgba(25,22,14,0)']]));
-  shadeRegion(P.F, lin(0,BY1,0,H,[[0,'rgba(25,22,14,.24)'],[.45,'rgba(25,22,14,.07)'],[1,'rgba(25,22,14,0)']]));
-  const lg=ctx.createRadialGradient(VX,BY1+110,10,VX,BY1+110,620);
-  lg.addColorStop(0,'rgba(255,255,255,.20)'); lg.addColorStop(1,'rgba(255,255,255,0)');
-  shadeRegion(P.F, lg);
-  // soft overall vignette
-  const vg=ctx.createRadialGradient(VX,VY,H*.45,VX,VY,W*.75);
-  vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(20,18,10,.12)');
-  ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
+  viewer.ready = true;
+  $('#roomLoad').classList.add('hide');
+  renderRoom(false);
+  viewer.controls.update();
 }
 
+/* ---------------- applying colours / PBR textures to the GLB ---------------- */
+/**
+ * wall  = {p, ci, color} | null   → Wall_Main / Wall_Left / Wall_Right
+ * floor = {p, ci, color} | null   → Floor
+ * Skirting follows the wall, Ceiling is a soft tint of the wall colour,
+ * so ALL six meshes react to the colour / material pickers.
+ */
+function applyRoomTexture(wall, floor){
+  const THREE = viewer.THREE;
+  if(!viewer.ready || !THREE) return;
+
+  const styleOf = pattern => {
+    switch(pattern){
+      case 'glitter': return {roughness:.32, metalness:.18};
+      case 'shag':    return {roughness:.98, metalness:0};
+      case 'concrete':return {roughness:.88, metalness:0};
+      default:        return {roughness:.78, metalness:.02};   // fleck / granite
+    }
+  };
+
+  /* one texture set per mesh (repeat differs per wall → they cannot share a Texture) */
+  const makeMaps = (sel, worldSize, key)=>{
+    if(!sel) return null;
+    const rec = sourceTile(sel.p, sel.ci);
+    if(!rec) return 'pending';                       // image still downloading
+    if(!rec.t3) return 'pending';
+
+    const maxAniso = Math.min(8, viewer.renderer.capabilities.getMaxAnisotropy());
+    const map = rec.t3.map.clone();
+    map.colorSpace = THREE.SRGBColorSpace;           // ← albedo lives in sRGB
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.anisotropy = maxAniso;
+    map.needsUpdate = true;
+
+    const nm = rec.t3.nm.clone();
+    nm.colorSpace = THREE.NoColorSpace;              // ← normal maps are linear
+    nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
+    nm.anisotropy = maxAniso;
+    nm.needsUpdate = true;
+
+    /* realistic scale: ~2 tiles over the wall/floor length, ~1.5 over the height */
+    const horiz = Math.max(worldSize.x, worldSize.z);
+    const vert  = key === 'Floor' ? worldSize.z : worldSize.y;
+    const rX = Math.max(1, Math.round(horiz / 2.4 * 2) / 2);
+    const rY = Math.max(1, Math.round(vert  / 1.9 * 2) / 2);
+    map.repeat.set(rX, rY);
+    nm.repeat.set(rX, rY);
+
+    const st = styleOf(sel.p.pattern);
+    return {map, nm, ...st};
+  };
+
+  const worldSize = mesh =>{
+    const size = new THREE.Vector3();
+    new THREE.Box3().setFromObject(mesh).getSize(size);
+    if(size.x < 0.02) size.x = 0.02; if(size.z < 0.02) size.z = 0.02;
+    return size;
+  };
+
+  const paint = (mesh, sel, kind, key)=>{
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    mats.forEach(mat=>{
+      if(!mat || !mat.isMeshStandardMaterial) return;
+      mat.userData = mat.userData || {};
+
+      const maps = sel ? makeMaps(sel, worldSize(mesh), key) : null;
+      if(maps === 'pending' && mat.map) return;       // keep the previous texture while loading
+
+      if(maps && maps !== 'pending'){
+        if(mat.userData.ownMap) mat.userData.ownMap.dispose();
+        if(mat.userData.ownNm)  mat.userData.ownNm.dispose();
+        mat.map = maps.map;
+        mat.normalMap = maps.nm;
+        mat.userData.ownMap = maps.map;
+        mat.userData.ownNm  = maps.nm;
+        mat.color.set(0xffffff);                      // the texture carries the colour
+        mat.roughness = maps.roughness;
+        mat.metalness = maps.metalness;
+        mat.normalScale.set(0.9, 0.9);
+      } else {
+        if(mat.userData.ownMap){ mat.userData.ownMap.dispose(); mat.userData.ownMap = null; }
+        if(mat.userData.ownNm){  mat.userData.ownNm.dispose();  mat.userData.ownNm = null; }
+        mat.map = null; mat.normalMap = null;
+
+        /* no product for this surface → clean painted look */
+        if(kind === 'floor'){
+          mat.color.set('#EFECE6'); mat.roughness = .62; mat.metalness = 0;
+        } else if(kind === 'ceiling'){
+          mat.color.set('#FBFBF8'); mat.roughness = .95; mat.metalness = 0;
+        } else if(kind === 'skirting'){
+          mat.color.set(sel ? '#FBF8F1' : '#F7F5EF'); mat.roughness = .55; mat.metalness = 0;
+        } else {
+          mat.color.set('#EFECE6'); mat.roughness = .92; mat.metalness = 0;
+        }
+        mat.normalScale.set(1,1);
+      }
+      mat.needsUpdate = true;
+    });
+  };
+
+  ROOM_KEYS.forEach(key=>{
+    (viewer.meshes[key] || []).forEach(mesh=>{
+      if(key === 'Floor')        paint(mesh, floor, 'floor', key);
+      else if(key === 'Ceiling') paint(mesh, null,  'ceiling', key);
+      else if(key === 'Skirting')paint(mesh, null,  'skirting', key);
+      else                       paint(mesh, wall,  'wall', key);
+    });
+  });
+
+  /* Ceiling + Skirting follow the selected wall COLOUR (softened) — never the wall texture */
+  [['Ceiling',.82],['Skirting',.86]].forEach(([key, soft])=>{
+    (viewer.meshes[key] || []).forEach(m=>{
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      mats.forEach(mat=>{
+        if(!mat || !mat.isMeshStandardMaterial) return;
+        if(wall && wall.color){
+          const c = new THREE.Color(wall.color.hex).lerp(new THREE.Color(0xffffff), soft);
+          mat.color.copy(c);
+          mat.roughness = key === 'Skirting' ? .5 : .95;
+          mat.metalness = 0;
+          mat.needsUpdate = true;
+        } else if(!wall){
+          mat.color.set(key === 'Skirting' ? '#F7F5EF' : '#FBFBF8');
+          mat.needsUpdate = true;
+        }
+      });
+    });
+  });
+
+  /* soft fade-in so every change is easy to see */
+  viewer.fading = [];
+  ROOM_KEYS.forEach(k=>(viewer.meshes[k] || []).forEach(m=>{
+    if(!m.material) return;
+    m.userData.fade = 0;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    mats.forEach(mt=>{ if(mt){ mt.transparent = true; mt.opacity = .45; mt.needsUpdate = true; } });
+    viewer.fading.push(m);
+  }));
+}
+
+function renderRoom(animate){
+  const w = current('wall'), f = current('floor');
+  if(viewer.ready){
+    applyRoomTexture(w, f);
+    if(animate){
+      const wrap = $('#roomWrap');
+      wrap.classList.remove('flash'); void wrap.offsetWidth; wrap.classList.add('flash');
+    }
+  }
+}
+
+/* expose a tiny debug/selection API (used by the console & automated checks) */
+viewer.apply = (wall, floor) => applyRoomTexture(wall, floor);
+
+/* ---------------- boot the 3D viewer ---------------- */
+(async function boot3D(){
+  const loadLead = $('#roomLoad');
+  try{
+    const { THREE, GLTFLoader, OrbitControls, RoomEnvironment } = await loadThree();
+    await initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment);
+  }catch(err){
+    console.error('[showroom] 3D init failed:', err);
+    if(loadLead){
+      loadLead.classList.remove('hide');
+      loadLead.innerHTML = '<b>ساخت اتاق سه‌بعدی ناموفق بود</b>' +
+        '<small style="max-width:380px;text-align:center">فایل <span dir="ltr">./Untitled.glb</span> کنار index.html قرار دارد؟ ' +
+        'برای اجرای درست، سایت را از طریق GitHub Pages یا یک سرور محلی باز کنید (باز کردن مستقیم فایل با file:// برای ماژول‌ها و GLB کار نمی‌کند).</small>' +
+        '<small style="opacity:.7" dir="ltr">' + esc(err && err.message || err) + '</small>';
+    }
+  }
+})();
 /* =====================================================================
    6) APP STATE + UI RENDERING
    ===================================================================== */
@@ -659,8 +1041,9 @@ function ensureSelection(){
     if(s===false) return;
     const p = s && byId(s.pid);
     if(!p || p.category!==cat){
+      /* default: first product of the category (the sidebar colour list needs a selection) */
       const f = ofCat(cat)[0];
-      state.sel[cat] = f ? {pid:f.id,ci:0} : null;
+      state.sel[cat] = f ? {pid:f.id, ci:0} : null;
     } else if(s.ci >= p.colors.length) s.ci = 0;
   });
 }
@@ -679,7 +1062,8 @@ function renderProducts(){
   box.innerHTML = list.map(p=>{
     const active = sel && sel.pid===p.id;
     const ci = active ? sel.ci : 0;
-    const bg = p.image && !(p.colors[ci]&&p.colors[ci].image) ? p.image : (p.colors[ci]&&p.colors[ci].image) || tileURL(getTile(p,ci));
+    const rec = sourceTile(p, ci);
+    const bg = (rec && tileURL(rec.map)) || (p.colors[ci]&&p.colors[ci].image) || p.image || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
     return `<button class="pcard ${active?'active':''}" data-id="${esc(p.id)}">
       <div class="thumb" style="background-image:url('${bg.replace(/'/g,"%27")}')">${p.image?'':'<span class="ph">نمونه بافت</span>'}</div>
       <div class="nm">${esc(p.name)}</div>
@@ -701,11 +1085,6 @@ function renderSummary(){
         <div><small>${CAT[cat]}</small><b>${esc(c.p.name)}</b> — ${esc(c.color.name||c.color.hex)}</div></div>`
       : `<div class="chip none"><span class="dot"></span><div><small>${CAT[cat]}</small><b>سفید ساده</b></div></div>`;
   }).join('');
-}
-function renderRoom(animate){
-  const w=current('wall'), f=current('floor');
-  drawRoom(w?getTile(w.p,w.ci):null, f?getTile(f.p,f.ci):null);
-  if(animate && canvas.animate) canvas.animate([{opacity:.65},{opacity:1}],{duration:260,easing:'ease-out'});
 }
 function renderAll(animate){
   ensureSelection(); renderTabs(); renderProducts(); renderColors(); renderSummary(); renderRoom(animate);
@@ -752,7 +1131,8 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeAdmin(); });
 
 function renderAdminList(){
   $('#adminList').innerHTML = products.length ? products.map(p=>{
-    const bg = p.image || tileURL(getTile(p,0));
+    const rec0 = sourceTile(p, 0);
+    const bg = (rec0 && tileURL(rec0.map)) || p.image || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
     return `<button class="aitem ${p.id===adm.editId?'active':''}" data-id="${esc(p.id)}">
       <span class="th" style="background-image:url('${bg.replace(/'/g,"%27")}')"></span>
       <span><b>${esc(p.name)}</b><small>${CAT[p.category]} · ${p.colors.length} رنگ</small></span></button>`;
