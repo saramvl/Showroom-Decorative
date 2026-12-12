@@ -846,9 +846,9 @@ function tileURL(t){ return canvasURLs.get(t) || (canvasURLs.set(t, t.toDataURL(
 
    Material rules (per the showroom brief):
      • wall surfaces → wall-covering products; ground/floors → flooring products
-     • Kitchen.glb Arch_Wall_* → wall products; Arch_Floor → floor products
+     • Kitchen.glb Arch_Wall_* and Backsplash_Panel_Wood → wall products; Arch_Floor → floor products
      • kitchen cabinet bodies, doors and drawer fronts → furniture/wood products
-     • hardware, countertops, backsplash, appliances, glass and roof parts → keep Blender look
+     • hardware, countertops, appliances, glass and roof parts → keep Blender look
      • the interior room keeps its Ceiling / Skirting behaviour
        (soft tint that follows the wall colour)
 
@@ -1399,10 +1399,11 @@ function classifyMesh(mesh, space){
     .map(m => (m && m.name || '').toLowerCase()).join(' ');
   const name = nodeName + ' ' + mats;
 
-  /* Kitchen architecture has explicit names: Arch_Floor uses a wood material, while
-     the backsplash/counter are wood too. Classify by node before generic material rules. */
+  /* Kitchen architecture has explicit names: Arch_Floor and the wood-named backsplash
+     are classified by node before generic material rules; the countertop stays fixed. */
   if(space?.id === 'kitchen'){
     if(/^arch_wall_(back|left|right)$/.test(nodeName)) return 'wall';
+    if(nodeName === 'backsplash_panel_wood') return 'wall';
     if(nodeName === 'arch_floor') return 'floor';
     if(/^(base_cab_|base_drawer_|upper_cab_|upper_loft_door_)/.test(nodeName)) return 'furniture';
     if(nodeName.startsWith('arch_')) return 'fixed';
