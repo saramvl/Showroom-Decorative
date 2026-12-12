@@ -92,8 +92,8 @@
 
   /* Sidebar */
   .side{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:16px;box-shadow:0 20px 50px rgba(70,80,50,.08)}
-  .tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--cream-2);padding:4px;border-radius:14px;gap:4px}
-  .tab{border:0;background:transparent;padding:10px;border-radius:11px;font-weight:600;font-size:14px;color:var(--muted);transition:.25s}
+  .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--cream-2);padding:4px;border-radius:14px;gap:4px}
+  .tab{min-width:0;border:0;background:transparent;padding:8px 4px;border-radius:11px;font-weight:600;font-size:clamp(11px,1.1vw,13px);line-height:1.45;color:var(--muted);transition:.25s}
   .tab.active{background:var(--olive);color:#fff;box-shadow:0 6px 14px rgba(95,111,82,.3)}
   .side h3{font-size:13px;font-weight:700;margin:18px 0 10px;color:var(--ink);display:flex;justify-content:space-between;align-items:center}
   .side h3 button{border:0;background:none;color:var(--olive);font-size:12px;text-decoration:underline}
@@ -251,8 +251,8 @@
   <section id="viewer">
     <div class="wrap">
       <span class="eyebrow">شوروم مجازی</span>
-      <h1 class="h1">دیوارپوش و کف‌پوش را روی اتاق خودتان ببینید</h1>
-      <p class="sub">مدل و رنگ را انتخاب کنید؛ تغییر بلافاصله روی اتاق اعمال می‌شود.</p>
+      <h1 class="h1">دیوارپوش، کف‌پوش و اسباب خانه چوبی را در فضای خود ببینید</h1>
+      <p class="sub">فضا، محصول و رنگ را انتخاب کنید؛ تغییر بلافاصله روی مدل سه‌بعدی اعمال می‌شود.</p>
 
       <div class="layout">
         <!-- Sidebar controls -->
@@ -260,6 +260,7 @@
           <div class="tabs" id="tabs">
             <button class="tab active" data-tab="wall">دیوارپوش</button>
             <button class="tab" data-tab="floor">کف‌پوش</button>
+            <button class="tab" data-tab="furniture">اسباب خانه چوبی</button>
           </div>
 
           <h3>انتخاب محصول <button id="clearBtn" type="button">حذف از اتاق</button></h3>
@@ -358,7 +359,7 @@
         <div class="grid2">
           <div class="field"><label>نام محصول</label><input id="fName" type="text" placeholder="مثلاً گرانیت‌پوش ماسه‌ای"></div>
           <div class="field"><label>دسته‌بندی</label>
-            <select id="fCat"><option value="wall">دیوارپوش</option><option value="floor">کف‌پوش</option></select></div>
+            <select id="fCat"><option value="wall">دیوارپوش</option><option value="floor">کف‌پوش</option><option value="furniture">اسباب خانه چوبی</option></select></div>
           <div class="field"><label>قیمت (تومان)</label><input id="fPrice" type="number" min="0" step="1000"></div>
           <div class="field"><label>واحد قیمت</label><input id="fUnit" type="text" placeholder="متر مربع"></div>
         </div>
@@ -392,6 +393,7 @@
             <option value="shag">پرزدار (موکتی)</option>
             <option value="glitter">پولکی (براق)</option>
             <option value="concrete">بتنی</option>
+            <option value="wood">چوبی (رگه‌دار)</option>
           </select></div>
         <div class="field"><label>توضیحات</label><textarea id="fDesc" rows="3"></textarea></div>
         <div class="field"><label>مشخصات فنی (هر خط: عنوان: مقدار)</label>
@@ -415,8 +417,8 @@
    {
      id:          unique string
      name:        display name
-     category:    'wall' (دیوارپوش) | 'floor' (کف‌پوش)
-     pattern:     procedural fallback texture style: 'fleck' | 'shag' | 'glitter' | 'concrete'
+     category:    'wall' (دیوارپوش) | 'floor' (کف‌پوش) | 'furniture' (اسباب خانه چوبی / روکش کابینت)
+     pattern:     procedural fallback texture style: 'fleck' | 'shag' | 'glitter' | 'concrete' | 'wood'
      image:       <<< TEXTURE IMAGE PATH/URL GOES HERE >>>
                   e.g. 'images/granite-white.jpg' or 'https://site.com/tex.jpg'
                   (square images work best). Leave '' to use the generated sample texture.
@@ -496,18 +498,57 @@ const DEFAULT_PRODUCTS = [
     ],
     price:1750000, unit:'متر مربع',
     description:'کف‌پوش با درخشش ملایم برای فضاهای خاص.',
-    specs:[{label:'ضخامت',value:'۵ میلی‌متر'}] }
+    specs:[{label:'ضخامت',value:'۵ میلی‌متر'}] },
+
+  /* ---------- اسباب خانه / روکش کابینت ---------- */
+  { id:'m1', name:'چوب بلوط طبیعی', category:'furniture', pattern:'wood', image:'',
+    colors:[
+      {name:'بلوط روشن',hex:'#C69A67'},
+      {name:'بلوط عسلی',hex:'#A96F3E'},
+      {name:'بلوط دودی',hex:'#76533B'}
+    ], price:0, unit:'متر مربع',
+    description:'بافت چوبی رگه‌دار برای درِ کابینت، کشو و سطوح چوبی آشپزخانه.', specs:[] },
+  { id:'m2', name:'چوب گردویی', category:'furniture', pattern:'wood', image:'',
+    colors:[
+      {name:'گردویی گرم',hex:'#805438'},
+      {name:'گردویی تیره',hex:'#52372A'},
+      {name:'گردویی خاکستری',hex:'#6E6258'}
+    ], price:0, unit:'متر مربع',
+    description:'روکش چوب گردو با رگه‌های طبیعی و پرداخت مات.', specs:[] },
+  { id:'m3', name:'چوب راش', category:'furniture', pattern:'wood', image:'',
+    colors:[
+      {name:'راش طبیعی',hex:'#D1A779'},
+      {name:'راش کرم',hex:'#E0C397'},
+      {name:'راش قهوه‌ای',hex:'#9A704D'}
+    ], price:0, unit:'متر مربع',
+    description:'روکش چوب راش برای مقایسه‌ی رنگ و بافت روی کابینت‌ها و کشوها.', specs:[] }
 ];
 
 /* =====================================================================
    2) STORAGE (localStorage – admin changes persist in the browser)
    ===================================================================== */
 const STORAGE_KEY = 'showroom_products_v1';
+const FURNITURE_MIGRATION_KEY = 'showroom_furniture_seed_v1';
 const clone = o => JSON.parse(JSON.stringify(o));
 function loadProducts(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
-    if(raw){ const a = JSON.parse(raw); if(Array.isArray(a)) return a; }
+    if(raw){
+      const stored = JSON.parse(raw);
+      if(Array.isArray(stored)){
+        let result = stored;
+        if(!localStorage.getItem(FURNITURE_MIGRATION_KEY)){
+          const ids = new Set(stored.map(p=>p && p.id));
+          const additions = DEFAULT_PRODUCTS.filter(p=>p.category === 'furniture' && !ids.has(p.id));
+          if(additions.length){
+            result = [...stored, ...clone(additions)];
+            try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(result)); }catch(e){}
+          }
+          try{ localStorage.setItem(FURNITURE_MIGRATION_KEY, '1'); }catch(e){}
+        }
+        return result;
+      }
+    }
   }catch(e){}
   return clone(DEFAULT_PRODUCTS);
 }
@@ -522,7 +563,7 @@ function persist(){
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fa = n => Number(n||0).toLocaleString('fa-IR');
-const CAT = {wall:'دیوارپوش', floor:'کف‌پوش'};
+const CAT = {wall:'دیوارپوش', floor:'کف‌پوش', furniture:'اسباب خانه چوبی'};
 function hashStr(s){ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619);} return h>>>0; }
 function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; } }
 function hexRgb(h){ h=(h||'#cccccc').replace('#',''); if(h.length===3) h=h.split('').map(c=>c+c).join(''); const n=parseInt(h,16)||0; return [n>>16&255,n>>8&255,n&255]; }
@@ -549,7 +590,7 @@ function proceduralTile(pattern, hex, seed){
   const ctx = c.getContext('2d');
   const rnd = mulberry32(hashStr(seed));
   const [r,g,b] = hexRgb(hex);
-  const amp = {fleck:16, shag:26, glitter:22, concrete:20}[pattern] || 16;
+  const amp = {fleck:16, shag:26, glitter:22, concrete:20, wood:12}[pattern] || 16;
   const base = pattern==='glitter' ? 0.62 : 1;
   const S = TILE / 256;                       // design scale (was authored at 256²)
 
@@ -598,6 +639,39 @@ function proceduralTile(pattern, hex, seed){
     for(let i=0;i<N1;i++) dot(rnd()*TILE,rnd()*TILE,R(.7,1.3)*S,'#000',.4);
     for(let i=0;i<N2;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.3)*S,shade(hex,R(1.7,2.5)),R(.5,.9));
     for(let i=0;i<N3;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1)*S,'#ffffff',.75);
+  } else if(pattern==='wood'){
+    // Warm, low-contrast, flowing grain. Every curve completes whole cycles across X,
+    // so its ends line up exactly when the tile repeats on cabinet fronts and sides.
+    ctx.save();
+    const tau = Math.PI * 2;
+    for(let i=0;i<74;i++){
+      const y0=rnd()*TILE, freq=2+Math.floor(rnd()*7), phase=rnd()*tau;
+      const amp1=R(2,10)*S, amp2=R(.5,2.5)*S;
+      ctx.globalAlpha=R(.035,.105);
+      ctx.strokeStyle=shade(hex,rnd()<.58?R(.48,.76):R(1.2,1.48));
+      ctx.lineWidth=R(.35,1.05)*S;
+      ctx.beginPath();
+      for(let x=0;x<=TILE;x+=8){
+        const t=tau*x/TILE;
+        const y=y0+Math.sin(t*freq+phase)*amp1+Math.sin(t*(freq*2)+phase*.63)*amp2;
+        if(x===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
+    }
+    // A few restrained knots add a natural oak/walnut character without overpowering the finish.
+    for(let i=0;i<2;i++){
+      const x=R(TILE*.2,TILE*.8), y=R(TILE*.18,TILE*.82);
+      const rx=R(18,34)*S, ry=R(3,7)*S;
+      ctx.globalAlpha=.10; ctx.strokeStyle=shade(hex,.55); ctx.lineWidth=1.1*S;
+      for(let ring=0;ring<3;ring++){
+        ctx.beginPath();
+        ctx.ellipse(x,y,rx*(1+ring*.42),ry*(1+ring*.42),R(-.05,.05),0,tau);
+        ctx.stroke();
+      }
+      ctx.globalAlpha=.08; ctx.fillStyle=shade(hex,.48);
+      ctx.beginPath(); ctx.ellipse(x,y,rx*.26,ry*.5,0,0,tau); ctx.fill();
+    }
+    ctx.restore();
   } else { // concrete
     const N1=46*S*S, N2=4200*S*S, N3=90*S*S;
     for(let i=0;i<N1;i++) dot(rnd()*TILE,rnd()*TILE,R(20,52)*S,shade(hex,rnd()<.5?1.12:.88),.07);
@@ -663,7 +737,7 @@ function imageTile(img, tintHex){
 }
 
 /* Detail height handled by the procedural patterns (0..1) — used to build the normal map */
-const BUMP = {fleck:.55, shag:1, glitter:.7, concrete:.85};
+const BUMP = {fleck:.55, shag:1, glitter:.7, concrete:.85, wood:.32};
 function normalTile(src, pattern){
   /* normal map is built at 1/2 res (512²) — visually identical, but 4× faster than 1024² JS loops */
   const N = Math.max(256, src.width >> 1);
@@ -692,28 +766,33 @@ function normalTile(src, pattern){
   return c;
 }
 
+/* Attach the THREE texture pair once the renderer module exists. Product cards can
+   render before async Three.js imports finish, so cached canvases must be upgradeable. */
+function attachThreeTextures(rec){
+  const THREE = viewer.THREE;
+  if(!THREE || rec.t3) return rec;
+  const map = new THREE.CanvasTexture(rec.map);
+  map.colorSpace = THREE.SRGBColorSpace;        // albedo
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = maxAniso(THREE);
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+
+  const nm = new THREE.CanvasTexture(rec.normal);
+  nm.colorSpace = THREE.NoColorSpace;           // linear data
+  nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
+  nm.anisotropy = maxAniso(THREE);
+  nm.generateMipmaps = true;
+  nm.minFilter = THREE.LinearMipmapLinearFilter;
+
+  rec.t3 = {map, nm};
+  return rec;
+}
+
 /* Build the THREE texture pair (albedo + normal) once per source canvas */
 function cacheTile(key, srcCanvas, pattern){
-  const rec = {map:srcCanvas, normal:normalTile(srcCanvas, pattern)};
-  const THREE = viewer.THREE;
-  if(THREE){
-    const map = new THREE.CanvasTexture(rec.map);
-    map.colorSpace = THREE.SRGBColorSpace;        // albedo
-    map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.anisotropy = maxAniso(THREE);
-    map.generateMipmaps = true;
-    map.minFilter = THREE.LinearMipmapLinearFilter;
-    map.magFilter = THREE.LinearFilter;
-
-    const nm = new THREE.CanvasTexture(rec.normal);
-    nm.colorSpace = THREE.NoColorSpace;           // linear data
-    nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
-    nm.anisotropy = maxAniso(THREE);
-    nm.generateMipmaps = true;
-    nm.minFilter = THREE.LinearMipmapLinearFilter;
-
-    rec.t3 = {map, nm};
-  }
+  const rec = attachThreeTextures({map:srcCanvas, normal:normalTile(srcCanvas, pattern)});
   tileCache.set(key, rec);
   return rec;
 }
@@ -731,7 +810,10 @@ function sourceTile(p, ci){
   const url = col.image || p.image || '';
   const ownImage = !!col.image;
   const key = [p.id,ci,col.hex,p.pattern,url].join('|');
-  if(tileCache.has(key)) return tileCache.get(key);
+  if(tileCache.has(key)){
+    const cached = tileCache.get(key);
+    return cached ? attachThreeTextures(cached) : null;
+  }
 
   if(url){
     let e = imgCache.get(url);
@@ -756,16 +838,17 @@ function tileURL(t){ return canvasURLs.get(t) || (canvasURLs.set(t, t.toDataURL(
    5) 3D SHOWROOM  –  several Blender spaces (GLTFLoader) + Three.js
    ---------------------------------------------------------------------
    Spaces (see SPACES):
-     • اتاقک داخلی      – Untitled.glb        (interior room, open back)
-     • ویلای شیشه‌ای     – glassyvilla.glb     (exterior)
-     • ویلای مدیترانه‌ای – mediterain.glb      (exterior)
-     • ویلای مدرن        – Export glTF 2.0.glb (exterior)
+     • اتاقک داخلی      – Untitled.glb         (interior room, open back)
+     • ویلای شیشه‌ای     – glassyvilla.glb      (exterior)
+     • ویلای مدیترانه‌ای – mediterain.glb       (exterior)
+     • ویلای مدرن        – Export glTF 2.0.glb  (exterior)
+     • آشپزخانه          – Kitchen.glb          (cabinet, wall and floor preview)
 
    Material rules (per the showroom brief):
-     • parts with a WALL material (Wall_Main / Wall_Accent …) → wall products
-     • the ground (Base_Ground / Floor)                       → floor products
-     • stairs (Step_*), wood (Wood / Slat), glass (Window_Glass),
-       frames and roof/ceiling (Roof_Mat)                     → keep Blender look
+     • wall surfaces → wall-covering products; ground/floors → flooring products
+     • Kitchen.glb Arch_Wall_* → wall products; Arch_Floor → floor products
+     • kitchen cabinet bodies, doors and drawer fronts → furniture/wood products
+     • hardware, countertops, backsplash, appliances, glass and roof parts → keep Blender look
      • the interior room keeps its Ceiling / Skirting behaviour
        (soft tint that follows the wall colour)
 
@@ -785,11 +868,13 @@ const SPACES = [
     url:'./mediterain.glb',      desc:'نمای خارجی با سبک مدیترانه‌ای و سقف شیب‌دار' },
   { id:'modern',      name:'ویلای مدرن',        icon:'🏙️', type:'exterior',
     url:'./Export glTF 2.0.glb', desc:'نمای خارجی ویلای مدرن با چوب و سنگ' },
+  { id:'kitchen',     name:'آشپزخانه',           icon:'🍽️', type:'kitchen',
+    url:'./Kitchen.glb',         desc:'آشپزخانه — تست روکش کابینت، دیوار و کف' },
 ];
 const spaceById = id => SPACES.find(s => s.id === id);
 
 const viewer = window.__showroom = {
-  ready:false, meshes:{wall:[],floor:[],ceiling:[],skirting:[],fixed:[]},
+  ready:false, meshes:{wall:[],floor:[],furniture:[],ceiling:[],skirting:[],fixed:[]},
   pivot:null, spaceCache:{}, inflight:{}, currentSpaceId:null, currentSpace:null,
   spaceBox:null, wallBox:null, metrics:null, glbBox:null, activeView:'home',
   renderer:null, scene:null, camera:null, controls:null, env:null,
@@ -962,8 +1047,8 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
   viewer.stepTween = stepTween;   // exposed so it can be driven without rAF
   const defaultInteriorClamp = ()=>({ BACK_LIMIT:ROOM.d/2 + 7.2, FRONT_LIMIT:-(ROOM.d/2) + 0.55,
                                       SIDE_LIMIT:ROOM.w/2 - 0.22, MIN_Y:0.35, MAX_Y:ROOM.h + 0.95 });
-  const restoreExteriorOrbit = ()=>{
-    if(viewer.currentSpace?.type !== 'exterior' || !viewer.spaceBox) return;
+  const restoreFreeOrbit = ()=>{
+    if(viewer.currentSpace?.type === 'interior' || !viewer.spaceBox) return;
     const radius = Math.max(viewer.spaceBox.size.x, viewer.spaceBox.size.z);
     viewer.clamp = null;
     controls.minDistance = Math.max(1.2, radius * 0.18);
@@ -979,7 +1064,7 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
       controls.maxDistance = ROOM.d/2 + 7.4;
       controls.minPolarAngle = Math.PI * 0.16;
       controls.maxPolarAngle = Math.PI * 0.515;
-    } else restoreExteriorOrbit();
+    } else restoreFreeOrbit();
     if(viewer.home) animateTo(viewer.home.pos, viewer.home.target);
   };
   viewer.zoomBy = factor=>{
@@ -1028,7 +1113,7 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
      The framing adapts to the real floor dimensions and mobile aspect ratio. */
   viewer.focusFloor = ()=>{
     if(viewer.currentSpace?.type === 'exterior') return viewer.focusGround();
-    if(viewer.currentSpace?.type !== 'interior') return;
+    if(!['interior','kitchen'].includes(viewer.currentSpace?.type)) return;
     const floorMeshes = viewer.meshes.floor || [];
     const bounds = new THREE.Box3();
     floorMeshes.forEach(mesh=>bounds.expandByObject(mesh));
@@ -1047,7 +1132,7 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
     const position = target.clone().add(new THREE.Vector3(0, distance * Math.sin(pitch), distance * Math.cos(pitch)));
     /* Floor inspection is intentionally allowed just outside the open room so the ceiling never occludes it. */
     viewer.clamp = null;
-    controls.minDistance = 1.15;
+    controls.minDistance = viewer.currentSpace?.type === 'kitchen' ? 0.4 : 1.15;
     controls.maxDistance = Math.max(ROOM.d/2 + 7.4, distance * 1.35);
     controls.minPolarAngle = Math.PI * 0.13;
     controls.maxPolarAngle = Math.PI * 0.49;
@@ -1088,7 +1173,7 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
   /* exterior presets: orbit the building (front / left / right / top) */
   function focusExterior(v){
     const box = viewer.spaceBox; if(!box) return;
-    restoreExteriorOrbit();
+    restoreFreeOrbit();
     const {size, ctr} = box;
     const r = Math.max(size.x, size.z);
     const mid = ctr.y + size.y * 0.1;
@@ -1269,7 +1354,7 @@ function setupCameraForSpace(space){
     viewer.home = { pos:new THREE.Vector3(0.5, 1.70, D/2 + 5.6),
                     target:new THREE.Vector3(0, H * 0.42, -D * 0.16) };
   } else {
-    /* exterior: free orbit around the full-size building */
+    /* exterior models and the kitchen: free orbit framed to the active GLB bounds */
     controls.minDistance = Math.max(1.2, radius * 0.18);
     controls.maxDistance = radius * 3.4;
     controls.minPolarAngle = Math.PI * 0.04;
@@ -1290,7 +1375,7 @@ function setupCameraForSpace(space){
 
 function renderViewButtons(space){
   const box = $('#roomViews'); if(!box) return;
-  const labels = space.type === 'interior'
+  const labels = ['interior','kitchen'].includes(space.type)
     ? {home:'نمای کامل', left:'دیوار چپ', right:'دیوار راست', main:'دیوار روبرو', floor:'نمای کف'}
     : {home:'نمای کامل', left:'نمای چپ', right:'نمای راست', main:'نمای بالا', floor:'نمای زمین'};
   box.querySelectorAll('button[data-view]').forEach(button=>{
@@ -1303,15 +1388,26 @@ function renderViewButtons(space){
 }
 
 /* ---------------- mesh classification ---------------- */
-/* wall      → gets the wall products        (Wall_Main / Wall_Accent …)
-   floor     → gets the floor products       (Base_Ground / Floor)
+/* wall      → gets wall products (Wall_Main / Wall_Accent …)
+   floor     → gets floor products (Base_Ground / Floor)
+   furniture → kitchen cabinet bodies, doors and drawer fronts
    ceiling / skirting → interior-room special parts (soft wall-colour tint)
-   fixed     → stairs, wood, glass, frames, roof … keep the Blender look    */
-function classifyMesh(mesh){
+   fixed     → appliances, hardware, wood counters, glass, frames … keep Blender look */
+function classifyMesh(mesh, space){
   const nodeName = (mesh.name || '').toLowerCase();
   const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material])
     .map(m => (m && m.name || '').toLowerCase()).join(' ');
   const name = nodeName + ' ' + mats;
+
+  /* Kitchen architecture has explicit names: Arch_Floor uses a wood material, while
+     the backsplash/counter are wood too. Classify by node before generic material rules. */
+  if(space?.id === 'kitchen'){
+    if(/^arch_wall_(back|left|right)$/.test(nodeName)) return 'wall';
+    if(nodeName === 'arch_floor') return 'floor';
+    if(/^(base_cab_|base_drawer_|upper_cab_|upper_loft_door_)/.test(nodeName)) return 'furniture';
+    if(nodeName.startsWith('arch_')) return 'fixed';
+  }
+
   if(/wood|slat|step|stair|glass|frame|roof|canopy|mullion|louver|trim|rail|baluster/.test(name)) return 'fixed';
   if(nodeName === 'ceiling')  return 'ceiling';
   if(nodeName === 'skirting') return 'skirting';
@@ -1370,6 +1466,12 @@ function buildSpace(gltf, space){
       /* leave side/double-sided settings from glTF intact, especially for glass planes */
       m.userData = m.userData || {};
       m.userData.baseColor = m.color ? m.color.clone() : new THREE.Color(0xffffff);
+      m.userData.showroomBase = {
+        map:m.map || null, normalMap:m.normalMap || null,
+        color:m.color ? m.color.clone() : null,
+        roughness:m.roughness, metalness:m.metalness,
+        normalScale:m.normalScale ? m.normalScale.clone() : null
+      };
     });
   });
 
@@ -1378,13 +1480,13 @@ function buildSpace(gltf, space){
   const pivot = new THREE.Group();
   pivot.add(root);
 
-  /* classify every mesh: wall / floor / ceiling / skirting / fixed */
-  const groups = {wall:[], floor:[], ceiling:[], skirting:[], fixed:[]};
+  /* classify every mesh: wall / floor / furniture / ceiling / skirting / fixed */
+  const groups = {wall:[], floor:[], furniture:[], ceiling:[], skirting:[], fixed:[]};
   const allNames = [];
   root.traverse(o=>{
     if(!o.isMesh) return;
     allNames.push(o.name);
-    groups[classifyMesh(o)].push(o);
+    groups[classifyMesh(o, space)].push(o);
   });
 
   const fb = new THREE.Box3().setFromObject(root);
@@ -1470,6 +1572,7 @@ function showSpace(spaceId){
   const space = spaceById(spaceId); if(!space) return;
   viewer.currentSpaceId = spaceId;
   viewer.currentSpace = space;
+  renderSummary();
   $('#spaceName').textContent = space.name;
   document.querySelectorAll('.sp-card').forEach(c=>c.classList.toggle('active', c.dataset.space === spaceId));
   const cached = viewer.spaceCache[spaceId];
@@ -1479,8 +1582,9 @@ function showSpace(spaceId){
 
 /* ---------------- applying colours / PBR textures to the space ---------------- */
 /**
- * wall  = {p, ci, color} | null   → every mesh classified "wall"
- * floor = {p, ci, color} | null   → every mesh classified "floor"
+ * wall      = {p, ci, color} | null → every mesh classified "wall"
+ * floor     = {p, ci, color} | null → every mesh classified "floor"
+ * furniture = {p, ci, color} | null → every kitchen cabinet/drawer mesh
  * Ceiling + Skirting (interior room) follow the wall COLOUR (softened),
  * so they react to the colour pickers. "fixed" meshes (stairs, wood,
  * glass, frames, roof) are never touched.
@@ -1490,9 +1594,9 @@ function showSpace(spaceId){
  * all get a uniform texel density — no stretching, no matter how
  * Blender unwrapped the model.
  */
-const TILE_METRES = { wall: 1.15, floor: 1.2, ceiling: 2.4, skirting: 1.15 };
+const TILE_METRES = { wall: 1.15, floor: 1.2, furniture: 1.15, ceiling: 2.4, skirting: 1.15 };
 
-function applyRoomTexture(wall, floor){
+function applyRoomTexture(wall, floor, furniture){
   const THREE = viewer.THREE;
   if(!viewer.ready || !THREE) return;
 
@@ -1501,6 +1605,7 @@ function applyRoomTexture(wall, floor){
       case 'glitter': return {roughness:.32, metalness:.18};
       case 'shag':    return {roughness:.98, metalness:0};
       case 'concrete':return {roughness:.88, metalness:0};
+      case 'wood':    return {roughness:.72, metalness:0};
       default:        return {roughness:.78, metalness:.02};   // fleck / granite
     }
   };
@@ -1602,6 +1707,21 @@ function applyRoomTexture(wall, floor){
 
         rebuildUV(mesh, TILE_METRES[kind] || 1.2);     // uniform, seam-free repeat
       } else {
+        if(kind === 'furniture'){
+          const base = mat.userData.showroomBase;
+          if(base){
+            mat.map = base.map; mat.normalMap = base.normalMap;
+            if(mat.color && base.color) mat.color.copy(base.color);
+            if(base.roughness !== undefined) mat.roughness = base.roughness;
+            if(base.metalness !== undefined) mat.metalness = base.metalness;
+            if(mat.normalScale && base.normalScale) mat.normalScale.copy(base.normalScale);
+          } else {
+            mat.map = null; mat.normalMap = null;
+            if(mat.color && mat.userData.baseColor) mat.color.copy(mat.userData.baseColor);
+          }
+          mat.needsUpdate = true;
+          return;
+        }
         mat.map = null; mat.normalMap = null;
 
         /* no product for this surface → clean painted look */
@@ -1621,15 +1741,29 @@ function applyRoomTexture(wall, floor){
   };
 
   /* the GLB may share one geometry across meshes → clone it before rewriting UVs */
-  const M = viewer.meshes || {wall:[],floor:[],ceiling:[],skirting:[],fixed:[]};
+  const M = viewer.meshes || {wall:[],floor:[],furniture:[],ceiling:[],skirting:[],fixed:[]};
   const cloneUV = mesh=>{
     if(mesh.userData.uvCloned !== true){
       mesh.geometry = mesh.geometry.clone();
+      mesh.userData.originalUV = mesh.geometry.attributes.uv ? mesh.geometry.attributes.uv.clone() : null;
       mesh.userData.uvCloned = true;
+    }
+  };
+  const restoreUV = mesh=>{
+    if(mesh.userData.originalUV){
+      const uv = mesh.userData.originalUV.clone(); uv.needsUpdate = true;
+      mesh.geometry.setAttribute('uv', uv);
+    } else if(mesh.geometry.attributes.uv){
+      mesh.geometry.deleteAttribute('uv');
     }
   };
   M.wall.forEach(mesh=>{ cloneUV(mesh); paint(mesh, wall, 'wall', 'wall'); });
   M.floor.forEach(mesh=>{ cloneUV(mesh); paint(mesh, floor, 'floor', 'floor'); });
+  M.furniture.forEach(mesh=>{
+    cloneUV(mesh);
+    paint(mesh, furniture, 'furniture', 'furniture');
+    if(!furniture) restoreUV(mesh);
+  });
   M.ceiling.forEach(mesh=>{ cloneUV(mesh); paint(mesh, null, 'ceiling', 'ceiling'); });
   M.skirting.forEach(mesh=>{ cloneUV(mesh); paint(mesh, null, 'skirting', 'skirting'); });
 
@@ -1655,7 +1789,7 @@ function applyRoomTexture(wall, floor){
 
   /* soft fade-in so every change is easy to see */
   viewer.fading = [];
-  [...M.wall, ...M.floor, ...M.ceiling, ...M.skirting, ...M.fixed].forEach(m=>{
+  [...M.wall, ...M.floor, ...M.furniture, ...M.ceiling, ...M.skirting, ...M.fixed].forEach(m=>{
     if(!m.material) return;
     m.userData.fade = 0;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
@@ -1665,9 +1799,9 @@ function applyRoomTexture(wall, floor){
 }
 
 function renderRoom(animate){
-  const w = current('wall'), f = current('floor');
+  const w = current('wall'), f = current('floor'), furniture = current('furniture');
   if(viewer.ready){
-    applyRoomTexture(w, f);
+    applyRoomTexture(w, f, furniture);
     if(animate){
       const wrap = $('#roomWrap');
       wrap.classList.remove('flash'); void wrap.offsetWidth; wrap.classList.add('flash');
@@ -1747,7 +1881,7 @@ function cycleSpace(dir){
 })();
 
 /* expose a tiny debug/selection API (used by the console & automated checks) */
-viewer.apply = (wall, floor) => applyRoomTexture(wall, floor);
+viewer.apply = (wall, floor, furniture) => applyRoomTexture(wall, floor, furniture);
 viewer.showSpace = showSpace;
 
 /* ---------------- boot the 3D viewer ---------------- */
@@ -1775,13 +1909,14 @@ viewer.showSpace = showSpace;
    6) APP STATE + UI RENDERING
    ===================================================================== */
 let products = loadProducts();
-const state = { tab:'wall', sel:{ wall:undefined, floor:undefined } }; // sel[cat] = {pid,ci} | false (none)
+const state = { tab:'wall', sel:{ wall:undefined, floor:undefined, furniture:undefined } }; // sel[cat] = {pid,ci} | false (none)
 
+const CATEGORIES = ['wall','floor','furniture'];
 const byId = id => products.find(p=>p.id===id);
 const ofCat = c => products.filter(p=>p.category===c);
 
 function ensureSelection(){
-  ['wall','floor'].forEach(cat=>{
+  CATEGORIES.forEach(cat=>{
     const s = state.sel[cat];
     if(s===false) return;
     const p = s && byId(s.pid);
@@ -1799,6 +1934,7 @@ function current(cat){
 
 function renderTabs(){
   document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===state.tab));
+  $('#clearBtn').textContent = state.tab === 'furniture' ? 'بازگرداندن ظاهر اصلی' : 'حذف از فضا';
 }
 function renderProducts(){
   const list = ofCat(state.tab), box=$('#productList');
@@ -1812,7 +1948,7 @@ function renderProducts(){
     return `<button class="pcard ${active?'active':''}" data-id="${esc(p.id)}">
       <div class="thumb" style="background-image:url('${bg.replace(/'/g,"%27")}')">${p.image?'':'<span class="ph">نمونه بافت</span>'}</div>
       <div class="nm">${esc(p.name)}</div>
-      <div class="pr">${fa(p.price)} تومان / ${esc(p.unit||'')}</div>
+      <div class="pr">${p.price > 0 ? `${fa(p.price)} تومان / ${esc(p.unit||'')}` : 'قیمت اعلام نشده'}</div>
     </button>`;
   }).join('');
 }
@@ -1824,11 +1960,13 @@ function renderColors(){
   $('#colorName').textContent = 'رنگ انتخابی: ' + (cur.color.name || cur.color.hex);
 }
 function renderSummary(){
-  $('#summary').innerHTML = ['wall','floor'].map(cat=>{
+  const cats = ['wall','floor'];
+  if(viewer.currentSpace?.type === 'kitchen') cats.push('furniture');
+  $('#summary').innerHTML = cats.map(cat=>{
     const c=current(cat);
     return c ? `<div class="chip"><span class="dot" style="background:${esc(c.color.hex)}"></span>
         <div><small>${CAT[cat]}</small><b>${esc(c.p.name)}</b> — ${esc(c.color.name||c.color.hex)}</div></div>`
-      : `<div class="chip none"><span class="dot"></span><div><small>${CAT[cat]}</small><b>سفید ساده</b></div></div>`;
+      : `<div class="chip none"><span class="dot"></span><div><small>${CAT[cat]}</small><b>${cat === 'furniture' ? 'ظاهر اصلی کابینت‌ها' : 'سفید ساده'}</b></div></div>`;
   }).join('');
 }
 function renderAll(animate){
@@ -1885,7 +2023,7 @@ function renderAdminList(){
     const bg = (rec0 && tileURL(rec0.map)) || p.image || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
     return `<button class="aitem ${p.id===adm.editId?'active':''}" data-id="${esc(p.id)}">
       <span class="th" style="background-image:url('${bg.replace(/'/g,"%27")}')"></span>
-      <span><b>${esc(p.name)}</b><small>${CAT[p.category]} · ${p.colors.length} رنگ</small></span></button>`;
+      <span><b>${esc(p.name)}</b><small>${esc(CAT[p.category] || p.category)} · ${p.colors.length} رنگ</small></span></button>`;
   }).join('') : '<div class="empty">محصولی وجود ندارد.</div>';
 }
 $('#adminList').addEventListener('click',e=>{ const b=e.target.closest('.aitem'); if(b) editProduct(b.dataset.id); });
@@ -1943,11 +2081,15 @@ function fillForm(p){
 }
 function startNew(){
   adm.editId=null;
-  fillForm({name:'',category:state.tab,pattern:'fleck',price:0,unit:'متر مربع',description:'',specs:[],image:'',colors:[{name:'',hex:'#cccccc'}]});
+  const category=state.tab;
+  fillForm({name:'',category,pattern:category==='furniture'?'wood':'fleck',price:0,unit:'متر مربع',description:'',specs:[],image:'',colors:[{name:'',hex:'#cccccc'}]});
   renderAdminList();
 }
 function editProduct(id){ const p=byId(id); if(!p) return; adm.editId=id; fillForm(p); renderAdminList(); }
 $('#newBtn').onclick=startNew;
+$('#fCat').addEventListener('change',e=>{
+  if(!adm.editId) $('#fPattern').value=e.target.value==='furniture'?'wood':'fleck';
+});
 
 $('#saveBtn').onclick=()=>{
   syncColors();
@@ -1983,7 +2125,7 @@ $('#delBtn').onclick=()=>{
 $('#resetBtn').onclick=()=>{
   if(!confirm('همه محصولات به حالت پیش‌فرض برگردند؟')) return;
   products=clone(DEFAULT_PRODUCTS); persist(); tileCache.clear();
-  state.sel={wall:undefined,floor:undefined}; renderAll(true); startNew(); toast('بازنشانی شد');
+  state.sel={wall:undefined,floor:undefined,furniture:undefined}; renderAll(true); startNew(); toast('بازنشانی شد');
 };
 
 /* ---------- init ---------- */
