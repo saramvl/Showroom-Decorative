@@ -594,15 +594,35 @@ function proceduralTile(pattern, hex, seed){
   const base = 1;
   const S = TILE / 256;                       // design scale (was authored at 256²)
 
-  /* ---- per-pixel grain (written through a small tile, then upscaled smoothly:
-         1M pixels of JS per texture is slow on mobile) ---- */
+  /* Blend seamless low/mid-frequency mineral clouds with fine grain. Periodic value-noise
+     grids keep the base tile seamless while avoiding the flat, uniform look of random speckles. */
   const gs = 256;
   const gcv = document.createElement('canvas'); gcv.width = gcv.height = gs;
   const gx = gcv.getContext('2d');
   const gid = gx.createImageData(gs,gs), gd = gid.data;
-  for(let i=0;i<gd.length;i+=4){
-    const n=(rnd()-.5)*amp;
-    gd[i]=clamp(r*base+n); gd[i+1]=clamp(g*base+n); gd[i+2]=clamp(b*base+n); gd[i+3]=255;
+  const cloudStrength = {fleck:20, shag:8, glitter:26, concrete:30, wood:10}[pattern] || 18;
+  const fade = t=>t*t*(3-2*t), mix = (a,b,t)=>a+(b-a)*t;
+  const noiseLayers = [[4,.40],[8,.26],[16,.17],[32,.11],[64,.06]].map(([cells,weight])=>{
+    const values = new Float32Array(cells*cells);
+    for(let i=0;i<values.length;i++) values[i]=rnd();
+    return {cells,weight,values};
+  });
+  const sampleLayer = (layer,x,y)=>{
+    const n=layer.cells, px=x/gs*n, py=y/gs*n;
+    const ix=Math.floor(px), iy=Math.floor(py), tx=fade(px-ix), ty=fade(py-iy);
+    const x0=ix%n, x1=(x0+1)%n, y0=iy%n, y1=(y0+1)%n;
+    const v00=layer.values[y0*n+x0], v10=layer.values[y0*n+x1];
+    const v01=layer.values[y1*n+x0], v11=layer.values[y1*n+x1];
+    return mix(mix(v00,v10,tx),mix(v01,v11,tx),ty);
+  };
+  for(let y=0;y<gs;y++) for(let x=0;x<gs;x++){
+    let cloud=0;
+    for(const layer of noiseLayers) cloud += layer.weight*sampleLayer(layer,x,y);
+    const i=(y*gs+x)*4, grain=(rnd()-.5)*amp, mottle=(cloud-.5)*cloudStrength+grain;
+    gd[i]=clamp(r*base+mottle);
+    gd[i+1]=clamp(g*base+mottle);
+    gd[i+2]=clamp(b*base+mottle);
+    gd[i+3]=255;
   }
   gx.putImageData(gid,0,0);
   ctx.imageSmoothingEnabled = true;
@@ -893,7 +913,7 @@ float showroomFbm(vec3 p){
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `#include <map_fragment>
-float showroomTone = (showroomFbm(vShowroomWorldPos * 0.28 + vec3(13.7, 5.2, 27.4)) - 0.5) * 0.20;
+float showroomTone = (showroomFbm(vShowroomWorldPos * 0.14 + vec3(13.7, 5.2, 27.4)) - 0.5) * 0.20;
 diffuseColor.rgb *= 1.0 + uShowroomMottle * showroomTone;`
     );
   };
@@ -1663,7 +1683,7 @@ function showSpace(spaceId){
  * all get a uniform texel density — no stretching, no matter how
  * Blender unwrapped the model.
  */
-const TILE_METRES = { wall: 2.75, floor: 1.8, furniture: 1.15, ceiling: 2.4, skirting: 1.15 };
+const TILE_METRES = { wall: 4.2, floor: 2.4, furniture: 1.15, ceiling: 2.4, skirting: 1.15 };
 
 function applyRoomTexture(wall, floor, furniture){
   const THREE = viewer.THREE;
