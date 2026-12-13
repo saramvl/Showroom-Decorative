@@ -590,8 +590,8 @@ function proceduralTile(pattern, hex, seed){
   const ctx = c.getContext('2d');
   const rnd = mulberry32(hashStr(seed));
   const [r,g,b] = hexRgb(hex);
-  const amp = {fleck:16, shag:26, glitter:22, concrete:20, wood:12}[pattern] || 16;
-  const base = pattern==='glitter' ? 0.62 : 1;
+  const amp = {fleck:12, shag:26, glitter:12, concrete:16, wood:12}[pattern] || 12;
+  const base = 1;
   const S = TILE / 256;                       // design scale (was authored at 256²)
 
   /* ---- per-pixel grain (written through a small tile, then upscaled smoothly:
@@ -621,13 +621,13 @@ function proceduralTile(pattern, hex, seed){
   const R = (a,b2)=>a+rnd()*(b2-a);
 
   if(pattern==='fleck'){
-    // granite / sand flecks — sub-millimetre details, scaled up so they survive 4K screens
-    const N = 2600 * S * S;
+    // Subtle mineral grains: avoid pure black/white specks that read as synthetic noise.
+    const N = 1900 * S * S;
     for(let i=0;i<N;i++){
       const t=rnd(), x=rnd()*TILE, y=rnd()*TILE, rad=R(.6,1.7)*S;
-      if(t<.40) dot(x,y,rad,'#141414',.78);
-      else if(t<.66) dot(x,y,rad,'#ffffff',.62);
-      else dot(x,y,rad,shade(hex,.72),.55);
+      if(t<.40) dot(x,y,rad,shade(hex,.66),.28);
+      else if(t<.68) dot(x,y,rad,shade(hex,1.22),.23);
+      else dot(x,y,rad,shade(hex,.84),.18);
     }
   } else if(pattern==='shag'){
     const N1=6000*S*S, N2=2600*S*S, N3=1600*S*S;
@@ -635,10 +635,11 @@ function proceduralTile(pattern, hex, seed){
     for(let i=0;i<N2;i++) dot(rnd()*TILE,rnd()*TILE,R(.8,2)*S,shade(hex,.3),.5);
     for(let i=0;i<N3;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.1)*S,shade(hex,1.7),.55);
   } else if(pattern==='glitter'){
-    const N1=3000*S*S, N2=5200*S*S, N3=420*S*S;
-    for(let i=0;i<N1;i++) dot(rnd()*TILE,rnd()*TILE,R(.7,1.3)*S,'#000',.4);
-    for(let i=0;i<N2;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.3)*S,shade(hex,R(1.7,2.5)),R(.5,.9));
-    for(let i=0;i<N3;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1)*S,'#ffffff',.75);
+    // A restrained mineral shimmer; dense white flecks and black pits made the finish look noisy.
+    const N1=750*S*S, N2=1400*S*S, N3=90*S*S;
+    for(let i=0;i<N1;i++) dot(rnd()*TILE,rnd()*TILE,R(.7,1.3)*S,shade(hex,.58),.12);
+    for(let i=0;i<N2;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1.3)*S,shade(hex,R(1.16,1.48)),R(.10,.23));
+    for(let i=0;i<N3;i++) dot(rnd()*TILE,rnd()*TILE,R(.5,1)*S,'#ffffff',.24);
   } else if(pattern==='wood'){
     // Warm, low-contrast, flowing grain. Every curve completes whole cycles across X,
     // so its ends line up exactly when the tile repeats on cabinet fronts and sides.
@@ -737,7 +738,7 @@ function imageTile(img, tintHex){
 }
 
 /* Detail height handled by the procedural patterns (0..1) — used to build the normal map */
-const BUMP = {fleck:.55, shag:1, glitter:.7, concrete:.85, wood:.32};
+const BUMP = {fleck:.32, shag:.85, glitter:.24, concrete:.42, wood:.20};
 function normalTile(src, pattern){
   /* normal map is built at 1/2 res (512²) — visually identical, but 4× faster than 1024² JS loops */
   const N = Math.max(256, src.width >> 1);
@@ -833,6 +834,73 @@ function sourceTile(p, ci){
   return cacheTile(key, proceduralTile(p.pattern, col.hex, p.id+'|'+col.hex), p.pattern);
 }
 function tileURL(t){ return canvasURLs.get(t) || (canvasURLs.set(t, t.toDataURL('image/jpeg',.8)), canvasURLs.get(t)); }
+
+/* Add a subtle world-space colour mottle on selected wall/floor finishes. Unlike a
+   canvas overlay, this variation follows the building in metres and does not repeat
+   with the UV texture tile, hiding the obvious square pattern on large facades. */
+function enableWorldMottle(material){
+  material.userData = material.userData || {};
+  if(material.userData.showroomMottleUniform) return material.userData.showroomMottleUniform;
+
+  const amount = {value:0};
+  material.userData.showroomMottleUniform = amount;
+  const previousCompile = material.onBeforeCompile;
+  const previousKey = material.customProgramCacheKey.bind(material);
+  const fragmentNoise = `
+varying vec3 vShowroomWorldPos;
+uniform float uShowroomMottle;
+float showroomHash(vec3 p){
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float showroomNoise(vec3 p){
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float n000 = showroomHash(i + vec3(0.0,0.0,0.0));
+  float n100 = showroomHash(i + vec3(1.0,0.0,0.0));
+  float n010 = showroomHash(i + vec3(0.0,1.0,0.0));
+  float n110 = showroomHash(i + vec3(1.0,1.0,0.0));
+  float n001 = showroomHash(i + vec3(0.0,0.0,1.0));
+  float n101 = showroomHash(i + vec3(1.0,0.0,1.0));
+  float n011 = showroomHash(i + vec3(0.0,1.0,1.0));
+  float n111 = showroomHash(i + vec3(1.0,1.0,1.0));
+  return mix(mix(mix(n000,n100,f.x),mix(n010,n110,f.x),f.y),
+             mix(mix(n001,n101,f.x),mix(n011,n111,f.x),f.y),f.z);
+}
+float showroomFbm(vec3 p){
+  return (4.0 * showroomNoise(p) +
+          2.0 * showroomNoise(p * 2.03) +
+                showroomNoise(p * 4.11)) / 7.0;
+}`;
+
+  material.onBeforeCompile = function(shader, renderer){
+    if(typeof previousCompile === 'function') previousCompile.call(this, shader, renderer);
+    shader.uniforms.uShowroomMottle = amount;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 vShowroomWorldPos;'
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvShowroomWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      '#include <common>\n' + fragmentNoise
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+float showroomTone = (showroomFbm(vShowroomWorldPos * 0.28 + vec3(13.7, 5.2, 27.4)) - 0.5) * 0.20;
+diffuseColor.rgb *= 1.0 + uShowroomMottle * showroomTone;`
+    );
+  };
+  material.customProgramCacheKey = ()=>previousKey() + '|showroom-world-mottle-v1';
+  material.needsUpdate = true;
+  return amount;
+}
 
 /* =====================================================================
    5) 3D SHOWROOM  –  several Blender spaces (GLTFLoader) + Three.js
@@ -1595,7 +1663,7 @@ function showSpace(spaceId){
  * all get a uniform texel density — no stretching, no matter how
  * Blender unwrapped the model.
  */
-const TILE_METRES = { wall: 1.15, floor: 1.2, furniture: 1.15, ceiling: 2.4, skirting: 1.15 };
+const TILE_METRES = { wall: 2.75, floor: 1.8, furniture: 1.15, ceiling: 2.4, skirting: 1.15 };
 
 function applyRoomTexture(wall, floor, furniture){
   const THREE = viewer.THREE;
@@ -1603,11 +1671,11 @@ function applyRoomTexture(wall, floor, furniture){
 
   const styleOf = pattern => {
     switch(pattern){
-      case 'glitter': return {roughness:.32, metalness:.18};
-      case 'shag':    return {roughness:.98, metalness:0};
-      case 'concrete':return {roughness:.88, metalness:0};
-      case 'wood':    return {roughness:.72, metalness:0};
-      default:        return {roughness:.78, metalness:.02};   // fleck / granite
+      case 'glitter': return {roughness:.66, metalness:.04, normalStrength:.34};
+      case 'shag':    return {roughness:.98, metalness:0, normalStrength:.72};
+      case 'concrete':return {roughness:.90, metalness:0, normalStrength:.40};
+      case 'wood':    return {roughness:.78, metalness:0, normalStrength:.32};
+      default:        return {roughness:.84, metalness:.01, normalStrength:.38};   // fleck / granite
     }
   };
 
@@ -1699,15 +1767,20 @@ function applyRoomTexture(wall, floor, furniture){
       if(maps === 'pending' && mat.map) return;       // keep the previous texture while loading
 
       if(maps && maps !== 'pending'){
+        if(kind === 'wall' || kind === 'floor'){
+          const mottle = enableWorldMottle(mat);
+          mottle.value = kind === 'wall' ? 1 : .55;
+        }
         mat.map = maps.map;
         mat.normalMap = maps.nm;
         mat.color.set(0xffffff);                      // the texture carries the colour
         mat.roughness = maps.roughness;
         mat.metalness = maps.metalness;
-        mat.normalScale.set(0.75, 0.75);              // subtle relief, no fake bevel look
+        mat.normalScale.set(maps.normalStrength, maps.normalStrength);
 
-        rebuildUV(mesh, TILE_METRES[kind] || 1.2);     // uniform, seam-free repeat
+        rebuildUV(mesh, TILE_METRES[kind] || 1.2);     // larger world repeat + subtle natural variation
       } else {
+        if(mat.userData.showroomMottleUniform) mat.userData.showroomMottleUniform.value = 0;
         if(kind === 'furniture'){
           const base = mat.userData.showroomBase;
           if(base){
