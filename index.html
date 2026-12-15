@@ -469,9 +469,8 @@ const DEFAULT_PRODUCTS = [
 
   /* ---------- نمونهٔ تست کیفیت: بافت عکاسی‌شدهٔ «دون» (تک‌رنگ) ---------- */
   { id:'dune', name:'دیوارپوش دون (Dune)', category:'wall', pattern:'fleck',
-    image:'./textures/dune.jpg',   // ← بافت عکس واقعی، بدون‌درز و ۲۰۴۸×۲۰۴۸
-    res:2048,                      // رزولوشن کاشی: جزئیات در نمای نزدیک حفظ می‌شود
-    metres:{ wall:1.6 },           // هر کاشی ۱٫۶ متر از دیوار را می‌پوشاند
+    image:'./textures/dune.jpg',   // ← بافت عکس واقعی، لبه‌دوخته و بدون‌درز (۱۰۲۴×۱۰۲۴)
+    metres:{ wall:1.3 },           // هر کاشی ۱٫۳ متر از دیوار را می‌پوشاند (≈۷۹۰ پیکسل بر متر)
     finish:{ roughness:.93, metalness:0, normalStrength:.52 },
     colors:[ {name:'شنی دون', hex:'#685B4A'} ],
     price:2450000, unit:'متر مربع',
