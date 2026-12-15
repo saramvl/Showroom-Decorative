@@ -467,6 +467,17 @@ const DEFAULT_PRODUCTS = [
     description:'دیوارپوش لوکس با ذرات براق و درخشش ظریف.',
     specs:[{label:'ضخامت',value:'۳ میلی‌متر'},{label:'سطح',value:'پولکی براق'}] },
 
+  /* ---------- نمونهٔ تست کیفیت: بافت عکاسی‌شدهٔ «دون» (تک‌رنگ) ---------- */
+  { id:'dune', name:'دیوارپوش دون (Dune)', category:'wall', pattern:'fleck',
+    image:'./textures/dune.jpg',   // ← بافت عکس واقعی، بدون‌درز و ۲۰۴۸×۲۰۴۸
+    res:2048,                      // رزولوشن کاشی: جزئیات در نمای نزدیک حفظ می‌شود
+    metres:{ wall:1.6 },           // هر کاشی ۱٫۶ متر از دیوار را می‌پوشاند
+    finish:{ roughness:.93, metalness:0, normalStrength:.52 },
+    colors:[ {name:'شنی دون', hex:'#685B4A'} ],
+    price:2450000, unit:'متر مربع',
+    description:'دیوارپوش شنی با دانه‌بندی طبیعی؛ نمونهٔ تست کیفیت بافت عکاسی‌شده در نمای نزدیک.',
+    specs:[{label:'ضخامت',value:'۳ میلی‌متر'},{label:'سطح',value:'زبر مات'},{label:'رنگ‌بندی',value:'تک‌رنگ شنی'}] },
+
   /* ---------- کف‌پوش ---------- */
   { id:'f1', name:'موکت پرزدار شاگی', category:'floor', pattern:'shag',
     image:'', // ← مسیر عکس بافت
@@ -529,6 +540,7 @@ const DEFAULT_PRODUCTS = [
    ===================================================================== */
 const STORAGE_KEY = 'showroom_products_v1';
 const FURNITURE_MIGRATION_KEY = 'showroom_furniture_seed_v1';
+const DUNE_MIGRATION_KEY = 'showroom_dune_seed_v1';   // بافت «دون» را برای بازدیدکننده‌های قبلی هم اضافه می‌کند
 const clone = o => JSON.parse(JSON.stringify(o));
 function loadProducts(){
   try{
@@ -537,15 +549,19 @@ function loadProducts(){
       const stored = JSON.parse(raw);
       if(Array.isArray(stored)){
         let result = stored;
+        const ids = new Set(result.map(p=>p && p.id));
+        let touched = false;
         if(!localStorage.getItem(FURNITURE_MIGRATION_KEY)){
-          const ids = new Set(stored.map(p=>p && p.id));
           const additions = DEFAULT_PRODUCTS.filter(p=>p.category === 'furniture' && !ids.has(p.id));
-          if(additions.length){
-            result = [...stored, ...clone(additions)];
-            try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(result)); }catch(e){}
-          }
+          if(additions.length){ result = [...result, ...clone(additions)]; additions.forEach(p=>ids.add(p.id)); touched = true; }
           try{ localStorage.setItem(FURNITURE_MIGRATION_KEY, '1'); }catch(e){}
         }
+        if(!localStorage.getItem(DUNE_MIGRATION_KEY)){
+          const additions = DEFAULT_PRODUCTS.filter(p=>p.id === 'dune' && !ids.has(p.id));
+          if(additions.length){ result = [...result, ...clone(additions)]; additions.forEach(p=>ids.add(p.id)); touched = true; }
+          try{ localStorage.setItem(DUNE_MIGRATION_KEY, '1'); }catch(e){}
+        }
+        if(touched){ try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(result)); }catch(e){} }
         return result;
       }
     }
@@ -744,14 +760,17 @@ function softenSeams(canvas){
   ctx.putImageData(strip, 0, 0);
 }
 
-function imageTile(img, tintHex){
-  const c=document.createElement('canvas'); c.width=c.height=TILE;
+function imageTile(img, tintHex, res){
+  /* res: photographic tiles can be uploaded at up to 2048² so that zooming onto a wall
+     keeps every grain of the original photo. Procedural tiles stay at TILE (1024²). */
+  const R = Math.max(256, Math.min(2048, Math.round(res || TILE)));
+  const c=document.createElement('canvas'); c.width=c.height=R;
   const ctx=c.getContext('2d');
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   const s=Math.min(img.naturalWidth,img.naturalHeight)||1;
-  ctx.drawImage(img,(img.naturalWidth-s)/2,(img.naturalHeight-s)/2,s,s,0,0,TILE,TILE);
+  ctx.drawImage(img,(img.naturalWidth-s)/2,(img.naturalHeight-s)/2,s,s,0,0,R,R);
   if(tintHex){ // recolor image-based texture for non-default colors
-    ctx.globalCompositeOperation='color'; ctx.globalAlpha=.6; ctx.fillStyle=tintHex; ctx.fillRect(0,0,TILE,TILE);
+    ctx.globalCompositeOperation='color'; ctx.globalAlpha=.6; ctx.fillStyle=tintHex; ctx.fillRect(0,0,R,R);
     ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=1;
   }
   return c;
@@ -761,7 +780,7 @@ function imageTile(img, tintHex){
 const BUMP = {fleck:.32, shag:.85, glitter:.24, concrete:.42, wood:.20};
 function normalTile(src, pattern){
   /* normal map is built at 1/2 res (512²) — visually identical, but 4× faster than 1024² JS loops */
-  const N = Math.max(256, src.width >> 1);
+  const N = Math.min(1024, Math.max(256, src.width >> 1));   // 2048² photos → 1024² normal
   const c=document.createElement('canvas'); c.width=c.height=N;
   const cx=c.getContext('2d');
   const small=document.createElement('canvas'); small.width=small.height=N;
@@ -800,20 +819,32 @@ function attachThreeTextures(rec){
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.magFilter = THREE.LinearFilter;
 
+  rec.t3 = {map, nm:null};                      // normal map is built on demand (see below)
+  return rec;
+}
+
+/* Normal maps are expensive on 2048² photographic tiles, and the product cards only
+   need the colour map — so the bump map is generated the first time the tile is
+   actually applied to a wall/floor, never just to paint a thumbnail. */
+function normalTexture(rec){
+  const THREE = viewer.THREE;
+  if(!THREE || !rec || !rec.t3) return null;
+  if(rec.t3.nm) return rec.t3.nm;
+  if(!rec.normal) rec.normal = normalTile(rec.map, rec.pattern || 'fleck');
   const nm = new THREE.CanvasTexture(rec.normal);
   nm.colorSpace = THREE.NoColorSpace;           // linear data
   nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
   nm.anisotropy = maxAniso(THREE);
   nm.generateMipmaps = true;
   nm.minFilter = THREE.LinearMipmapLinearFilter;
-
-  rec.t3 = {map, nm};
-  return rec;
+  nm.needsUpdate = true;
+  rec.t3.nm = nm;
+  return nm;
 }
 
-/* Build the THREE texture pair (albedo + normal) once per source canvas */
+/* Build the THREE texture (albedo now, normal on first use) once per source canvas */
 function cacheTile(key, srcCanvas, pattern){
-  const rec = attachThreeTextures({map:srcCanvas, normal:normalTile(srcCanvas, pattern)});
+  const rec = attachThreeTextures({map:srcCanvas, normal:null, pattern});
   tileCache.set(key, rec);
   return rec;
 }
@@ -830,7 +861,7 @@ function sourceTile(p, ci){
   const col = p.colors[ci] || p.colors[0] || {hex:'#cccccc',name:''};
   const url = col.image || p.image || '';
   const ownImage = !!col.image;
-  const key = [p.id,ci,col.hex,p.pattern,url].join('|');
+  const key = [p.id,ci,col.hex,p.pattern,url,p.res || TILE].join('|');
   if(tileCache.has(key)){
     const cached = tileCache.get(key);
     return cached ? attachThreeTextures(cached) : null;
@@ -847,7 +878,13 @@ function sourceTile(p, ci){
       e.img.src = url;
     }
     if(e.done && e.ok){
-      return cacheTile(key, imageTile(e.img, (!ownImage && ci>0) ? col.hex : null), p.pattern);
+      const rec = cacheTile(key, imageTile(e.img, (!ownImage && ci>0) ? col.hex : null, p.res), p.pattern);
+      /* big photographic tiles need a 1024² normal map (~180 ms of JS) — build it while
+         the page is idle instead of on the click that applies the product */
+      if((p.res || TILE) >= 1024 && !rec.normal){
+        setTimeout(()=>{ try{ normalTexture(rec); }catch(err){} }, 1200);
+      }
+      return rec;
     }
     if(!e.done){ tileCache.set(key, null); return null; }   // still loading
   }
@@ -1002,17 +1039,7 @@ function initViewer(THREE, GLTFLoader, OrbitControls, RoomEnvironment){
   viewer.THREE = THREE;
   viewer.GLTFLoader = GLTFLoader;
   /* tiles may have been generated by the sidebar before Three.js arrived → build their GPU textures */
-  tileCache.forEach((rec, key)=>{
-    if(rec && !rec.t3){
-      const map = new THREE.CanvasTexture(rec.map);
-      map.colorSpace = THREE.SRGBColorSpace;
-      map.wrapS = map.wrapT = THREE.RepeatWrapping;
-      const nm = new THREE.CanvasTexture(rec.normal);
-      nm.colorSpace = THREE.NoColorSpace;
-      nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
-      rec.t3 = { map, nm };
-    }
-  });
+  tileCache.forEach(rec=>{ if(rec && !rec.t3) attachThreeTextures(rec); });
 
   const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false, powerPreference:'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1685,6 +1712,14 @@ function showSpace(spaceId){
  */
 const TILE_METRES = { wall: 4.2, floor: 2.4, furniture: 1.15, ceiling: 2.4, skirting: 1.15 };
 
+/* A product may pin its own repeat: fine photographic grains look right when one
+   2048² tile covers ~1.6 m, while the procedural finishes need a wider repeat. */
+function metresFor(sel, kind){
+  const custom = sel && sel.p && sel.p.metres && Number(sel.p.metres[kind]);
+  if(custom > 0) return custom;
+  return TILE_METRES[kind] || 1.2;
+}
+
 function applyRoomTexture(wall, floor, furniture){
   const THREE = viewer.THREE;
   if(!viewer.ready || !THREE) return;
@@ -1753,6 +1788,8 @@ function applyRoomTexture(wall, floor, furniture){
     const rec = sourceTile(sel.p, sel.ci);
     if(!rec) return 'pending';                       // image still downloading
     if(!rec.t3) return 'pending';
+    const normalMap = normalTexture(rec);
+    if(!normalMap) return 'pending';
 
     const aniso = maxAniso(THREE);
     const map = rec.t3.map;
@@ -1763,7 +1800,7 @@ function applyRoomTexture(wall, floor, furniture){
     map.offset.set(0, 0);
     map.needsUpdate = true;
 
-    const nm = rec.t3.nm;
+    const nm = normalMap;
     nm.colorSpace = THREE.NoColorSpace;              // ← normal maps are linear
     nm.wrapS = nm.wrapT = THREE.RepeatWrapping;
     nm.anisotropy = aniso;
@@ -1771,7 +1808,7 @@ function applyRoomTexture(wall, floor, furniture){
     nm.offset.set(0, 0);
     nm.needsUpdate = true;
 
-    const st = styleOf(sel.p.pattern);
+    const st = { ...styleOf(sel.p.pattern), ...(sel.p.finish || {}) };   // per-product finish overrides
     const maps = {map, nm, ...st};
     mapsCache.set(cacheKey, maps);
     return maps;
@@ -1798,7 +1835,7 @@ function applyRoomTexture(wall, floor, furniture){
         mat.metalness = maps.metalness;
         mat.normalScale.set(maps.normalStrength, maps.normalStrength);
 
-        rebuildUV(mesh, TILE_METRES[kind] || 1.2);     // larger world repeat + subtle natural variation
+        rebuildUV(mesh, metresFor(sel, kind));         // world repeat in metres (per-product aware)
       } else {
         if(mat.userData.showroomMottleUniform) mat.userData.showroomMottleUniform.value = 0;
         if(kind === 'furniture'){
@@ -2194,6 +2231,7 @@ $('#saveBtn').onclick=()=>{
   const specs = $('#fSpecs').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
     const i=l.search(/[:：]/); return i<0?{label:l,value:''}:{label:l.slice(0,i).trim(),value:l.slice(i+1).trim()};
   });
+  const prev = adm.editId ? byId(adm.editId) : null;
   const data={
     id: adm.editId || 'p'+Date.now(),
     name, category:$('#fCat').value, pattern:$('#fPattern').value,
@@ -2201,6 +2239,8 @@ $('#saveBtn').onclick=()=>{
     price:Math.max(0,+$('#fPrice').value||0), unit:$('#fUnit').value.trim(),
     description:$('#fDesc').value.trim(), specs
   };
+  /* keep the technical settings of an existing product when it is edited by hand */
+  if(prev){ if(prev.res) data.res=prev.res; if(prev.metres) data.metres=prev.metres; if(prev.finish) data.finish=prev.finish; }
   const old=clone(products);
   const idx=products.findIndex(p=>p.id===data.id);
   if(idx>=0) products[idx]=data; else products.push(data);
